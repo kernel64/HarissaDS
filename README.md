@@ -1,0 +1,104 @@
+# HarissaDS
+
+A Nintendo DS emulator for the Xbox 360 (RGH / JTAG consoles), written from scratch with
+accuracy first.
+
+HarissaDS is in **early development**. The emulation is checked frame by frame against a
+reference emulator, and the 3D is drawn on the Xbox 360's GPU in an exact mode that matches
+the DS pixel for pixel. Many games run at full speed; some heavy scenes are still slower.
+Your reports are what will decide what gets fixed first.
+
+## Download
+
+Builds are published on the [Releases](https://github.com/kernel64/HarissaDS/releases) page:
+the zip holds the `HarissaDS` folder to copy to the console. HarissaDS also checks for a newer
+release when it starts (with a network connection) and can install it for you.
+
+## What you need
+
+- An Xbox 360 that runs unsigned code (RGH or JTAG) with a homebrew launcher (Aurora,
+  FreeStyle Dash, XeXMenu...).
+- Your own DS games, dumped from your cartridges (`.nds`, or one `.nds` per `.zip`).
+- **No BIOS is needed.** HarissaDS has its own built-in BIOS and starts games directly. If
+  you have dumps of your own console, put them in `HarissaDS\bios\` (`bios9.bin`,
+  `bios7.bin`, `firmware.bin`): with both BIOS files the real BIOS runs. A cartridge dump whose
+  secure area is still encrypted (rare: most dumps are decrypted) needs `bios7.bin` alone.
+
+## Installation
+
+1. Extract the zip. You get a `HarissaDS` folder with `default.xex` and an empty `roms` folder.
+2. Copy the whole `HarissaDS` folder to the console, for example to
+   `Hdd:\Emulators\HarissaDS` (with FTP or a USB stick).
+3. Put your games in `HarissaDS\roms`.
+4. Launch `default.xex` from your launcher.
+
+On the first start, choose your language (English, Arabic, French, German, Italian, Spanish,
+Portuguese or Japanese). The game list then shows your games with their icons, and their box
+art (from [GameTDB](https://www.gametdb.com)) when the console has a network connection.
+
+## Controls
+
+**Game list**: A play, LB / RB page, Y settings, X about, BACK quit.
+
+**In game** (all of them can be changed in **Settings > Controls**, for every game or one game):
+
+| Xbox 360 | DS |
+|---|---|
+| A, B, X, Y | B, A, Y, X (by position; "by label" in the settings) |
+| LB, RB | L, R |
+| START | START |
+| LT | SELECT |
+| D-pad or left stick | D-pad |
+| Right stick + RT | Stylus: move the cursor, touch with RT |
+| Right stick click (held) | Microphone (blowing) |
+
+| Buttons | Action |
+|---|---|
+| BACK | Menu (resume, save / load state with previews, state slot, cheats, lid, settings, reset, game list, quit) |
+| BACK + RB / BACK + LB | Quick save / quick load |
+| BACK + RT | Swap the screens |
+| BACK + LT | Next screen layout |
+| BACK + X (held) | Rewind (turn it on in the settings) |
+| BACK + Y | Screenshot (`HarissaDS\screenshots\`) |
+| BACK + A / BACK + B | Pause / one frame |
+| BACK + D-pad up | Close / open the lid |
+| Left stick click | Fast forward |
+
+## Features
+
+- Both screens on the TV in several layouts (stacked, side by side, one screen large, book).
+- Screen filters (sharp, smooth, xBR, LCD grid, scanlines), DS colours, LCD ghosting for the
+  games that flicker on purpose, optional high-resolution 3D (2x).
+- Save states with previews, an automatic state when leaving a game, rewind.
+- Saves detected per game (EEPROM, FLASH, FRAM), cheats (Action Replay codes in
+  `HarissaDS\cheats\<GAME CODE>.txt`), Rumble Pak.
+- Interface in 8 languages, box art, update check.
+
+## Tested games
+
+Mario Kart DS, New Super Mario Bros., Super Mario 64 DS, Animal Crossing: Wild World,
+Call of Duty: Black Ops, Castlevania: Dawn of Sorrow, Grand Theft Auto: Chinatown Wars,
+The Legend of Zelda: Phantom Hourglass and Spirit Tracks, Mario & Luigi: Partners in Time,
+Mario Party DS, Mario vs. Donkey Kong: Mini-Land Mayhem, Plants vs. Zombies, Pokémon Platinum,
+HeartGold, SoulSilver, Black 2 and White 2, Sonic Rush, Yoshi's Island DS: all start and run
+without crashing in our tests (an hour of play each is not tested yet: please report what you find).
+
+## Known limits
+
+- Scenes that copy the 3D picture back into the DS's video memory (some cutscenes of Zelda:
+  Spirit Tracks and Pokémon Black 2 / White 2) run below full speed.
+- Wireless play (multiplayer, Download Play) is not emulated: games find no partner.
+- DSi mode and GBA cartridges are not emulated (the GBA slot holds a Rumble Pak).
+- With the built-in BIOS the DS boot screen and firmware menu are not shown (games start
+  directly).
+
+## Building
+
+See [BUILDING.md](BUILDING.md).
+
+## Licence
+
+GPL-2.0-only, see [LICENSE](LICENSE). Third-party components: [THIRD_PARTY.md](THIRD_PARTY.md).
+Credits: [CREDITS.md](CREDITS.md).
+
+HarissaDS contains no Nintendo code or data. Play only games you own.

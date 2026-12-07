@@ -1,0 +1,290 @@
+# HarissaDS player interface texts: one line per English key (as written in the C sources), tab-separated columns.
+# '=' = the English text. Checked and compiled by tools/gen_lang.py into xb_lang_data.h. Arabic: Modern Standard Arabic.
+en	fr	de	it	es	pt	ar	ja
+Download covers	Télécharger les jaquettes	Cover herunterladen	Scarica le copertine	Descargar carátulas	Transferir capas	تنزيل الأغلفة	パッケージ画像のダウンロード
+Covers: GameTDB	Jaquettes : GameTDB	Cover: GameTDB	Copertine: GameTDB	Carátulas: GameTDB	Capas: GameTDB	الأغلفة: GameTDB	パッケージ画像：GameTDB
+Covers: %d of %d games (network lost)	Jaquettes : %d jeux sur %d (réseau perdu)	Cover: %d von %d Spielen (Netzwerk verloren)	Copertine: %d giochi su %d (rete persa)	Carátulas: %d de %d juegos (red perdida)	Capas: %d de %d jogos (rede perdida)	الأغلفة: %d من %d لعبة (انقطعت الشبكة)	パッケージ画像：%d / %d 本（ネットワーク切断）
+Covers: %d of %d games	Jaquettes : %d jeux sur %d	Cover: %d von %d Spielen	Copertine: %d giochi su %d	Carátulas: %d de %d juegos	Capas: %d de %d jogos	الأغلفة: %d من %d لعبة	パッケージ画像：%d / %d 本
+No network: covers not downloaded	Pas de réseau : jaquettes non téléchargées	Kein Netzwerk: Cover nicht heruntergeladen	Nessuna rete: copertine non scaricate	Sin red: carátulas no descargadas	Sem rede: capas não transferidas	لا توجد شبكة: لم تُنزَّل الأغلفة	ネットワークがありません：パッケージ画像をダウンロードできません
+Stacked	Superposés	Übereinander	Sovrapposti	Apiladas	Empilhadas	متراصّتان	縦並び
+Side by side	Côte à côte	Nebeneinander	Affiancati	Lado a lado	Lado a lado	جنبًا إلى جنب	横並び
+Top screen large	Écran du haut agrandi	Oberer Bildschirm groß	Schermo superiore grande	Pantalla superior grande	Ecrã superior grande	الشاشة العلوية كبيرة	上画面を大きく
+Bottom screen large	Écran du bas agrandi	Unterer Bildschirm groß	Schermo inferiore grande	Pantalla inferior grande	Ecrã inferior grande	الشاشة السفلية كبيرة	下画面を大きく
+Book (held left)	Livre (tenu à gauche)	Buch (links gehalten)	Libro (tenuto a sinistra)	Libro (sujeto a la izquierda)	Livro (segurado à esquerda)	كتاب (يُمسك باليسار)	ブック（左持ち）
+Book (held right)	Livre (tenu à droite)	Buch (rechts gehalten)	Libro (tenuto a destra)	Libro (sujeto a la derecha)	Livro (segurado à direita)	كتاب (يُمسك باليمين)	ブック（右持ち）
+Auto	Auto	Auto	Auto	Auto	Auto	تلقائي	自動
+Off	Désactivé	Aus	Disattivato	Desactivado	Desligado	متوقف	オフ
+All pixels	Tous les pixels	Alle Pixel	Tutti i pixel	Todos los píxeles	Todos os píxeis	كل البكسلات	全ピクセル
+Flickering pixels	Pixels clignotants	Flackernde Pixel	Pixel tremolanti	Píxeles parpadeantes	Píxeis intermitentes	البكسلات الوامضة	ちらつくピクセル
+Off (as the DS)	Désactivée (comme la DS)	Aus (wie der DS)	Disattivata (come il DS)	Desactivada (como la DS)	Desligada (como a DS)	متوقفة (كما في DS)	オフ（DSと同じ）
+Linear	Linéaire	Linear	Lineare	Lineal	Linear	خطية	線形
+Cosine	Cosinus	Kosinus	Coseno	Coseno	Cosseno	جيب التمام	コサイン
+Paused	En pause	Pausiert	In pausa	En pausa	Em pausa	متوقف مؤقتًا	一時停止中
+BACK + A: resume, BACK + B: one frame	BACK + A : reprendre, BACK + B : une image	BACK + A: weiter, BACK + B: ein Bild	BACK + A: riprendi, BACK + B: un fotogramma	BACK + A: reanudar, BACK + B: un fotograma	BACK + A: retomar, BACK + B: um fotograma	BACK + A: استئناف، BACK + B: إطار واحد	BACK + A：再開、BACK + B：1フレーム進める
+Sleep mode (lid closed)	Mode veille (couvercle fermé)	Standby (Deckel zu)	Modalità riposo (coperchio chiuso)	Modo reposo (tapa cerrada)	Modo de suspensão (tampa fechada)	وضع السكون (الغطاء مغلق)	スリープモード（ふたを閉じています）
+Lid closed	Couvercle fermé	Deckel zu	Coperchio chiuso	Tapa cerrada	Tampa fechada	الغطاء مغلق	ふたを閉じています
+BACK: menu, Open the lid	BACK : menu, Ouvrir le couvercle	BACK: Menü, Deckel öffnen	BACK: menu, Apri il coperchio	BACK: menú, Abrir la tapa	BACK: menu, Abrir a tampa	BACK: القائمة، افتح الغطاء	BACK：メニュー、ふたを開ける
+Save state failed: %s	Échec de la sauvegarde d'état : %s	Speicherstand fehlgeschlagen: %s	Salvataggio dello stato non riuscito: %s	Error al guardar el estado: %s	Falha ao guardar o estado: %s	فشل حفظ الحالة: %s	ステートの保存に失敗しました：%s
+cannot write the file	impossible d'écrire le fichier	Datei kann nicht geschrieben werden	impossibile scrivere il file	no se puede escribir el archivo	não é possível escrever o ficheiro	تعذّرت كتابة الملف	ファイルを書き込めません
+State %s saved (%u KB)	État %s sauvegardé (%u Ko)	Stand %s gespeichert (%u KB)	Stato %s salvato (%u KB)	Estado %s guardado (%u KB)	Estado %s guardado (%u KB)	حُفظت الحالة %s (%u ك.ب)	ステート %s を保存しました（%u KB）
+Screenshot: %s	Capture : %s	Bildschirmfoto: %s	Screenshot: %s	Captura: %s	Captura: %s	لقطة الشاشة: %s	スクリーンショット：%s
+Screenshot not written	Capture non enregistrée	Bildschirmfoto nicht gespeichert	Screenshot non salvato	Captura no guardada	Captura não guardada	لم تُحفظ لقطة الشاشة	スクリーンショットを保存できませんでした
+Screenshot failed	Échec de la capture	Bildschirmfoto fehlgeschlagen	Screenshot non riuscito	Error en la captura	Falha na captura	فشلت لقطة الشاشة	スクリーンショットに失敗しました
+No state in slot %s	Aucun état dans l'emplacement %s	Kein Stand in Platz %s	Nessuno stato nello slot %s	No hay estado en la ranura %s	Nenhum estado no espaço %s	لا توجد حالة في الخانة %s	スロット %s にステートがありません
+Load state failed: %s	Échec du chargement d'état : %s	Laden fehlgeschlagen: %s	Caricamento dello stato non riuscito: %s	Error al cargar el estado: %s	Falha ao carregar o estado: %s	فشل تحميل الحالة: %s	ステートの読み込みに失敗しました：%s
+State %s loaded	État %s chargé	Stand %s geladen	Stato %s caricato	Estado %s cargado	Estado %s carregado	حُمّلت الحالة %s	ステート %s を読み込みました
+Codes %d	Codes %d	Codes %d	Codici %d	Códigos %d	Códigos %d	الرموز %d	コード %d
+Cheats	Codes de triche	Cheats	Trucchi	Trucos	Truques	الغش	チート
+No cheats for this game.\nPut Action Replay codes in\ngame:\\cheats\\<GAME CODE>.txt	Aucun code pour ce jeu.\nPlacez les codes Action Replay dans\ngame:\\cheats\\<CODE DU JEU>.txt	Keine Cheats für dieses Spiel.\nAction-Replay-Codes ablegen in\ngame:\\cheats\\<SPIELCODE>.txt	Nessun trucco per questo gioco.\nMetti i codici Action Replay in\ngame:\\cheats\\<CODICE GIOCO>.txt	No hay trucos para este juego.\nPon los códigos Action Replay en\ngame:\\cheats\\<CÓDIGO DEL JUEGO>.txt	Sem truques para este jogo.\nColoque os códigos Action Replay em\ngame:\\cheats\\<CÓDIGO DO JOGO>.txt	لا توجد رموز غش لهذه اللعبة.\nضع رموز Action Replay في\ngame:\\cheats\\<رمز اللعبة>.txt	このゲームのチートはありません。\nAction Replay のコードを\ngame:\\cheats\\<ゲームコード>.txt に置いてください
+A:On/Off|LB/RB:Page|B:Back	A:Activer/Désactiver|LB/RB:Page|B:Retour	A:An/Aus|LB/RB:Seite|B:Zurück	A:Attiva/Disattiva|LB/RB:Pagina|B:Indietro	A:Activar/Desactivar|LB/RB:Página|B:Volver	A:Ligar/Desligar|LB/RB:Página|B:Voltar	A:تفعيل/تعطيل|LB/RB:صفحة|B:رجوع	A:オン/オフ|LB/RB:ページ|B:戻る
+Press a control, or hold one and press a second (a combination)	Appuyez sur une commande, ou maintenez-en une et appuyez sur une autre (combinaison)	Eine Taste drücken, oder eine halten und eine zweite drücken (Kombination)	Premi un comando, oppure tienine premuto uno e premi un secondo (combinazione)	Pulsa un control, o mantén uno y pulsa otro (combinación)	Prima um controlo, ou mantenha um e prima outro (combinação)	اضغط زر تحكم، أو استمر بالضغط على زر واضغط زرًا ثانيًا (تركيبة)	ボタンを押すか、1つを押したまま2つ目を押してください（組み合わせ）
+Nothing for 6 seconds: unchanged	Rien pendant 6 secondes : inchangé	6 Sekunden nichts: unverändert	Nulla per 6 secondi: invariato	Nada durante 6 segundos: sin cambios	Nada durante 6 segundos: sem alterações	لا شيء خلال 6 ثوانٍ: دون تغيير	6秒間入力なし：変更しません
+None	Aucune	Keine	Nessuno	Ninguno	Nenhum	لا شيء	なし
+Right stick	Stick droit	Rechter Stick	Levetta destra	Stick derecho	Analógico direito	العصا اليمنى	右スティック
+Left stick	Stick gauche	Linker Stick	Levetta sinistra	Stick izquierdo	Analógico esquerdo	العصا اليسرى	左スティック
+Controls reset (A = A)	Commandes réinitialisées (A = A)	Steuerung zurückgesetzt (A = A)	Comandi ripristinati (A = A)	Controles restablecidos (A = A)	Controlos repostos (A = A)	أُعيد ضبط التحكم (A = A)	操作設定をリセットしました（A = A）
+Controls reset (A = B, as on the DS)	Commandes réinitialisées (A = B, comme sur la DS)	Steuerung zurückgesetzt (A = B, wie beim DS)	Comandi ripristinati (A = B, come sul DS)	Controles restablecidos (A = B, como en la DS)	Controlos repostos (A = B, como na DS)	أُعيد ضبط التحكم (A = B، كما في DS)	操作設定をリセットしました（A = B、DSと同じ）
+Second control	Deuxième commande	Zweite Taste	Secondo comando	Segundo control	Segundo controlo	زر التحكم الثاني	2つ目の操作
+The menu needs a control	Le menu doit avoir une commande	Das Menü braucht eine Taste	Il menu ha bisogno di un comando	El menú necesita un control	O menu precisa de um controlo	تحتاج القائمة إلى زر تحكم	メニューには操作の割り当てが必要です
+Tap point set to the stylus position	Point de toucher placé à la position du stylet	Tippunkt auf die Stiftposition gesetzt	Punto di tocco impostato sulla posizione dello stilo	Punto de toque fijado en la posición del lápiz	Ponto de toque definido na posição da caneta	ضُبطت نقطة اللمس على موضع القلم	タッチ位置をタッチペンの位置にしました
+Controls	Commandes	Steuerung	Comandi	Controles	Controlos	التحكم	操作設定
+Profile	Profil	Profil	Profilo	Perfil	Perfil	الملف الشخصي	プロファイル
+This game (%.4s)	Ce jeu (%.4s)	Dieses Spiel (%.4s)	Questo gioco (%.4s)	Este juego (%.4s)	Este jogo (%.4s)	هذه اللعبة (%.4s)	このゲーム（%.4s）
+Every game	Tous les jeux	Alle Spiele	Tutti i giochi	Todos los juegos	Todos os jogos	كل الألعاب	すべてのゲーム
+Reset all	Tout réinitialiser	Alles zurücksetzen	Ripristina tutto	Restablecer todo	Repor tudo	إعادة ضبط الكل	すべてリセット
+A = A (by label)	A = A (par étiquette)	A = A (nach Beschriftung)	A = A (per etichetta)	A = A (por etiqueta)	A = A (pela etiqueta)	A = A (حسب الاسم)	A = A（ボタン名どおり）
+A = B (as on the DS)	A = B (comme sur la DS)	A = B (wie beim DS)	A = B (come sul DS)	A = B (como en la DS)	A = B (como na DS)	A = B (كما في DS)	A = B（DSと同じ配置）
+Stylus moved by	Stylet déplacé par	Stift bewegt mit	Stilo mosso con	Lápiz movido con	Caneta movida com	تحريك القلم بواسطة	タッチペンの操作
+Stylus speed	Vitesse du stylet	Stiftgeschwindigkeit	Velocità dello stilo	Velocidad del lápiz	Velocidade da caneta	سرعة القلم	タッチペンの速さ
+Turbo speed	Vitesse du turbo	Turbo-Geschwindigkeit	Velocità turbo	Velocidad del turbo	Velocidade do turbo	سرعة التكرار السريع	連射の速さ
+%.1f presses a second	%.1f appuis par seconde	%.1f Drücke pro Sekunde	%.1f pressioni al secondo	%.1f pulsaciones por segundo	%.1f toques por segundo	%.1f ضغطة في الثانية	毎秒 %.1f 回
+Rumble Pak (this game)	Rumble Pak (ce jeu)	Rumble Pak (dieses Spiel)	Rumble Pak (questo gioco)	Rumble Pak (este juego)	Rumble Pak (este jogo)	Rumble Pak (هذه اللعبة)	振動カートリッジ（このゲーム）
+Inserted	Inséré	Eingesteckt	Inserito	Insertado	Inserido	مُدخَل	装着
+  (turbo)	  (turbo)	  (Turbo)	  (turbo)	  (turbo)	  (turbo)	  (تكرار سريع)	  （連射）
+Saved for this game	Enregistré pour ce jeu	Für dieses Spiel gespeichert	Salvato per questo gioco	Guardado para este juego	Guardado para este jogo	محفوظ لهذه اللعبة	このゲーム用に保存
+Saved for every game	Enregistré pour tous les jeux	Für alle Spiele gespeichert	Salvato per tutti i giochi	Guardado para todos los juegos	Guardado para todos os jogos	محفوظ لكل الألعاب	すべてのゲーム用に保存
+Saved for every game (per-game: in-game menu)	Enregistré pour tous les jeux (par jeu : menu en jeu)	Für alle Spiele gespeichert (pro Spiel: Menü im Spiel)	Salvato per tutti i giochi (per gioco: menu nel gioco)	Guardado para todos los juegos (por juego: menú en el juego)	Guardado para todos os jogos (por jogo: menu no jogo)	محفوظ لكل الألعاب (لكل لعبة: قائمة داخل اللعبة)	すべてのゲーム用に保存（ゲームごと：ゲーム中メニュー）
+A / DPAD:Change|LB / RB:Page|B:Back	A / DPAD:Changer|LB / RB:Page|B:Retour	A / DPAD:Ändern|LB / RB:Seite|B:Zurück	A / DPAD:Cambia|LB / RB:Pagina|B:Indietro	A / DPAD:Cambiar|LB / RB:Página|B:Volver	A / DPAD:Alterar|LB / RB:Página|B:Voltar	A / DPAD:تغيير|LB / RB:صفحة|B:رجوع	A / DPAD:変更|LB / RB:ページ|B:戻る
+A:Set|Y:Second|X:Clear|START:Turbo|B:Back	A:Définir|Y:Deuxième|X:Effacer|START:Turbo|B:Retour	A:Setzen|Y:Zweite|X:Löschen|START:Turbo|B:Zurück	A:Imposta|Y:Secondo|X:Cancella|START:Turbo|B:Indietro	A:Asignar|Y:Segundo|X:Borrar|START:Turbo|B:Volver	A:Definir|Y:Segundo|X:Limpar|START:Turbo|B:Voltar	A:تعيين|Y:ثانٍ|X:مسح|START:تكرار سريع|B:رجوع	A:設定|Y:2つ目|X:消去|START:連射|B:戻る
+A:Set|Y:Second|X:Clear|LT:Point = stylus|B:Back	A:Définir|Y:Deuxième|X:Effacer|LT:Point = stylet|B:Retour	A:Setzen|Y:Zweite|X:Löschen|LT:Punkt = Stift|B:Zurück	A:Imposta|Y:Secondo|X:Cancella|LT:Punto = stilo|B:Indietro	A:Asignar|Y:Segundo|X:Borrar|LT:Punto = lápiz|B:Volver	A:Definir|Y:Segundo|X:Limpar|LT:Ponto = caneta|B:Voltar	A:تعيين|Y:ثانٍ|X:مسح|LT:النقطة = القلم|B:رجوع	A:設定|Y:2つ目|X:消去|LT:位置 = タッチペン|B:戻る
+A:Set|Y:Second|X:Clear|B:Back	A:Définir|Y:Deuxième|X:Effacer|B:Retour	A:Setzen|Y:Zweite|X:Löschen|B:Zurück	A:Imposta|Y:Secondo|X:Cancella|B:Indietro	A:Asignar|Y:Segundo|X:Borrar|B:Volver	A:Definir|Y:Segundo|X:Limpar|B:Voltar	A:تعيين|Y:ثانٍ|X:مسح|B:رجوع	A:設定|Y:2つ目|X:消去|B:戻る
+Exact	Exact	Exakt	Esatto	Exacto	Exato	دقيق	正確
+Fast	Rapide	Schnell	Veloce	Rápido	Rápido	سريع	高速
+FPS	IPS	FPS	FPS	FPS	FPS	إطار/ث	FPS
+Full	Complet	Voll	Completo	Completo	Completo	كامل	詳細
+%.0f FPS  %.0f %%	%.0f IPS  %.0f %%	%.0f FPS  %.0f %%	%.0f FPS  %.0f %%	%.0f FPS  %.0f %%	%.0f FPS  %.0f %%	%.0f إطار/ث  %.0f %%	%.0f FPS  %.0f %%
+FPS  %.1f   speed %.0f %%	IPS  %.1f   vitesse %.0f %%	FPS  %.1f   Tempo %.0f %%	FPS  %.1f   velocità %.0f %%	FPS  %.1f   velocidad %.0f %%	FPS  %.1f   velocidade %.0f %%	إطار/ث  %.1f   السرعة %.0f %%	FPS  %.1f   速度 %.0f %%
+CPU  %.1f ms a frame  %.0f %%  %s	CPU  %.1f ms par image  %.0f %%  %s	CPU  %.1f ms pro Bild  %.0f %%  %s	CPU  %.1f ms per fotogramma  %.0f %%  %s	CPU  %.1f ms por fotograma  %.0f %%  %s	CPU  %.1f ms por fotograma  %.0f %%  %s	المعالج  %.1f م.ث لكل إطار  %.0f %%  %s	CPU  1フレーム %.1f ms  %.0f %%  %s
+interpreter	interpréteur	Interpreter	interprete	intérprete	interpretador	مفسّر	インタプリタ
+RAM  %u / %u MB	RAM  %u / %u Mo	RAM  %u / %u MB	RAM  %u / %u MB	RAM  %u / %u MB	RAM  %u / %u MB	الذاكرة  %u / %u م.ب	RAM  %u / %u MB
+Video  %ux%u%s %.0f Hz   DS %.0fx%.0f	Vidéo  %ux%u%s %.0f Hz   DS %.0fx%.0f	Video  %ux%u%s %.0f Hz   DS %.0fx%.0f	Video  %ux%u%s %.0f Hz   DS %.0fx%.0f	Vídeo  %ux%u%s %.0f Hz   DS %.0fx%.0f	Vídeo  %ux%u%s %.0f Hz   DS %.0fx%.0f	الفيديو  %ux%u%s %.0f هرتز   DS %.0fx%.0f	映像  %ux%u%s %.0f Hz   DS %.0fx%.0f
+3D %s   2D %s   timing %s	3D %s   2D %s   synchro %s	3D %s   2D %s   Timing %s	3D %s   2D %s   temporizzazione %s	3D %s   2D %s   sincronización %s	3D %s   2D %s   sincronização %s	ثلاثي الأبعاد %s   ثنائي الأبعاد %s   التوقيت %s	3D %s   2D %s   タイミング %s
+software	logiciel	Software	software	software	software	برمجي	ソフトウェア
+fast	rapide	schnell	veloce	rápida	rápida	سريع	高速
+exact	exacte	exakt	esatta	exacta	exata	دقيق	正確
+From the firmware	Du firmware	Aus der Firmware	Dal firmware	Del firmware	Do firmware	من البرنامج الثابت	本体設定から
+Japanese	Japonais	Japanisch	Giapponese	Japonés	Japonês	اليابانية	日本語
+English	Anglais	Englisch	Inglese	Inglés	Inglês	الإنجليزية	英語
+French	Français	Französisch	Francese	Francés	Francês	الفرنسية	フランス語
+German	Allemand	Deutsch	Tedesco	Alemán	Alemão	الألمانية	ドイツ語
+Italian	Italien	Italienisch	Italiano	Italiano	Italiano	الإيطالية	イタリア語
+Spanish	Espagnol	Spanisch	Spagnolo	Español	Espanhol	الإسبانية	スペイン語
+The keyboard is not available	Le clavier n'est pas disponible	Die Tastatur ist nicht verfügbar	La tastiera non è disponibile	El teclado no está disponible	O teclado não está disponível	لوحة المفاتيح غير متاحة	キーボードを使用できません
+built-in BIOS	BIOS intégré	eingebautes BIOS	BIOS integrato	BIOS integrado	BIOS integrado	BIOS مدمج	内蔵BIOS
+BIOS dumps	Copies du BIOS	BIOS-Dumps	Dump del BIOS	Volcados de la BIOS	Cópias do BIOS	نسخ BIOS	BIOSダンプ
+A:Start	A:Commencer	A:Starten	A:Avvia	A:Empezar	A:Começar	A:ابدأ	A:スタート
+3D resolution: applies at the next start	Résolution 3D : appliquée au prochain démarrage	3D-Auflösung: gilt ab dem nächsten Start	Risoluzione 3D: applicata al prossimo avvio	Resolución 3D: se aplica en el próximo inicio	Resolução 3D: aplicada no próximo arranque	دقة العرض ثلاثي الأبعاد: تُطبّق عند التشغيل القادم	3D解像度：次の起動から有効です
+Settings	Paramètres	Einstellungen	Impostazioni	Ajustes	Definições	الإعدادات	設定
+Language	Langue	Sprache	Lingua	Idioma	Idioma	اللغة	言語
+Screen layout	Disposition des écrans	Bildschirmanordnung	Disposizione degli schermi	Disposición de pantallas	Disposição dos ecrãs	ترتيب الشاشتين	画面の配置
+Screen filter	Filtre d'écran	Bildschirmfilter	Filtro dello schermo	Filtro de pantalla	Filtro do ecrã	مرشّح الشاشة	画面フィルター
+DS screen colours	Couleurs de l'écran DS	DS-Bildschirmfarben	Colori dello schermo DS	Colores de la pantalla DS	Cores do ecrã DS	ألوان شاشة DS	DS画面の色合い
+LCD ghosting (blend frames)	Rémanence LCD (fondu d'images)	LCD-Nachleuchten (Bilder mischen)	Scia LCD (fusione dei fotogrammi)	Estela LCD (mezcla de fotogramas)	Rasto LCD (mistura de fotogramas)	أثر شاشة LCD (مزج الإطارات)	液晶の残像（フレーム合成）
+Gap between the screens	Écart entre les écrans	Abstand zwischen den Bildschirmen	Spazio tra gli schermi	Separación entre pantallas	Espaço entre os ecrãs	المسافة بين الشاشتين	画面の間隔
+Whole-number scale	Échelle entière	Ganzzahlige Skalierung	Scala intera	Escala entera	Escala inteira	تكبير بعدد صحيح	整数倍拡大
+High-resolution 3D	3D haute résolution	Hochauflösendes 3D	3D ad alta risoluzione	3D de alta resolución	3D de alta resolução	عرض ثلاثي الأبعاد عالي الدقة	高解像度3D
+Statistics	Statistiques	Statistiken	Statistiche	Estadísticas	Estatísticas	الإحصاءات	統計
+Timing	Synchronisation	Timing	Temporizzazione	Sincronización	Sincronização	التوقيت	タイミング
+Auto state	État automatique	Automatischer Stand	Stato automatico	Estado automático	Estado automático	الحالة التلقائية	自動ステート
+Rewind (BACK + X)	Retour arrière (BACK + X)	Zurückspulen (BACK + X)	Riavvolgi (BACK + X)	Rebobinar (BACK + X)	Rebobinar (BACK + X)	الإرجاع (BACK + X)	巻き戻し（BACK + X）
+Start screen	Écran de démarrage	Startbildschirm	Schermata iniziale	Pantalla de inicio	Ecrã inicial	شاشة البدء	スタート画面
+Volume	Volume	Lautstärke	Volume	Volumen	Volume	مستوى الصوت	音量
+Audio interpolation	Interpolation audio	Audio-Interpolation	Interpolazione audio	Interpolación de audio	Interpolação de áudio	استيفاء الصوت	音声補間
+Microphone	Microphone	Mikrofon	Microfono	Micrófono	Microfone	الميكروفون	マイク
+DS language	Langue de la DS	DS-Sprache	Lingua del DS	Idioma de la DS	Idioma da DS	لغة DS	DSの言語
+Player name	Nom du joueur	Spielername	Nome del giocatore	Nombre del jugador	Nome do jogador	اسم اللاعب	プレイヤー名
+On	Activé	An	Attivato	Activado	Ligado	مفعّل	オン
+Auto (%s)	Auto (%s)	Auto (%s)	Auto (%s)	Auto (%s)	Auto (%s)	تلقائي (%s)	自動（%s）
+%d pixels	%d pixels	%d Pixel	%d pixel	%d píxeles	%d píxeis	%d بكسل	%d ピクセル
+Off (fit)	Désactivée (ajusté)	Aus (eingepasst)	Disattivata (adattata)	Desactivada (ajustada)	Desligada (ajustada)	متوقف (ملاءمة)	オフ（画面に合わせる）
+2x (approximate 3D)	2x (3D approximative)	2x (angenähertes 3D)	2x (3D approssimato)	2x (3D aproximado)	2x (3D aproximado)	2x (عرض ثلاثي الأبعاد تقريبي)	2倍（近似3D）
+Off (exact 3D)	Désactivée (3D exacte)	Aus (exaktes 3D)	Disattivato (3D esatto)	Desactivado (3D exacto)	Desligado (3D exato)	متوقف (عرض ثلاثي الأبعاد دقيق)	オフ（正確な3D）
+, next start	, au prochain démarrage	, beim nächsten Start	, al prossimo avvio	, en el próximo inicio	, no próximo arranque	، في التشغيل القادم	、次回起動時
+Noise (blowing)	Bruit (souffle)	Rauschen (Pusten)	Rumore (soffio)	Ruido (soplido)	Ruído (sopro)	ضجيج (نفخ)	ノイズ（息を吹く）
+WAV clip	Extrait WAV	WAV-Clip	Clip WAV	Clip WAV	Clipe WAV	مقطع WAV	WAVクリップ
+WAV clip (none found)	Extrait WAV (aucun trouvé)	WAV-Clip (keiner gefunden)	Clip WAV (nessuno trovato)	Clip WAV (ninguno encontrado)	Clipe WAV (nenhum encontrado)	مقطع WAV (لم يُعثر على أي مقطع)	WAVクリップ（見つかりません）
+Language and name apply when the game restarts (menu: Reset)	Langue et nom appliqués au redémarrage du jeu (menu : Réinitialiser)	Sprache und Name gelten beim Neustart des Spiels (Menü: Neustart)	Lingua e nome valgono al riavvio del gioco (menu: Reimposta)	El idioma y el nombre se aplican al reiniciar el juego (menú: Reiniciar)	O idioma e o nome aplicam-se ao reiniciar o jogo (menu: Reiniciar)	تُطبّق اللغة والاسم عند إعادة تشغيل اللعبة (القائمة: إعادة التشغيل)	言語と名前はゲームの再起動後に有効です（メニュー：リセット）
+A / DPAD:Change|B:Back	A / DPAD:Changer|B:Retour	A / DPAD:Ändern|B:Zurück	A / DPAD:Cambia|B:Indietro	A / DPAD:Cambiar|B:Volver	A / DPAD:Alterar|B:Voltar	A / DPAD:تغيير|B:رجوع	A / DPAD:変更|B:戻る
+Resume	Reprendre	Fortsetzen	Riprendi	Reanudar	Retomar	استئناف	再開
+Save state	Sauvegarder l'état	Stand speichern	Salva stato	Guardar estado	Guardar estado	حفظ الحالة	ステートを保存
+Load state	Charger l'état	Stand laden	Carica stato	Cargar estado	Carregar estado	تحميل الحالة	ステートを読み込む
+Reset	Réinitialiser	Neustart	Reimposta	Reiniciar	Reiniciar	إعادة التشغيل	リセット
+Games list	Liste des jeux	Spieleliste	Elenco giochi	Lista de juegos	Lista de jogos	قائمة الألعاب	ゲーム一覧
+Quit	Quitter	Beenden	Esci	Salir	Sair	خروج	終了
+Open the lid	Ouvrir le couvercle	Deckel öffnen	Apri il coperchio	Abrir la tapa	Abrir a tampa	افتح الغطاء	ふたを開ける
+Close the lid	Fermer le couvercle	Deckel schließen	Chiudi il coperchio	Cerrar la tapa	Fechar a tampa	أغلق الغطاء	ふたを閉じる
+Slot %s	Emplacement %s	Platz %s	Slot %s	Ranura %s	Espaço %s	الخانة %s	スロット %s
+(no preview)	(pas d'aperçu)	(keine Vorschau)	(nessuna anteprima)	(sin vista previa)	(sem pré-visualização)	(لا توجد معاينة)	（プレビューなし）
+Empty	Vide	Leer	Vuoto	Vacía	Vazio	فارغة	空き
+A:Select|DPAD:Change|B:Back	A:Choisir|DPAD:Changer|B:Retour	A:Auswählen|DPAD:Ändern|B:Zurück	A:Seleziona|DPAD:Cambia|B:Indietro	A:Elegir|DPAD:Cambiar|B:Volver	A:Escolher|DPAD:Alterar|B:Voltar	A:اختيار|DPAD:تغيير|B:رجوع	A:決定|DPAD:変更|B:戻る
+Continue where you left off?	Reprendre là où vous vous êtes arrêté ?	Dort weitermachen, wo du aufgehört hast?	Continuare da dove eri rimasto?	¿Continuar donde lo dejaste?	Continuar onde parou?	هل تريد المتابعة من حيث توقفت؟	前回の続きから再開しますか？
+A:Continue|B:Start the game	A:Continuer|B:Lancer le jeu	A:Fortsetzen|B:Spiel starten	A:Continua|B:Avvia il gioco	A:Continuar|B:Iniciar el juego	A:Continuar|B:Iniciar o jogo	A:متابعة|B:بدء اللعبة	A:続きから|B:最初から
+Fast forward on	Avance rapide activée	Schneller Vorlauf an	Avanzamento rapido attivo	Avance rápido activado	Avanço rápido ligado	التقديم السريع مفعّل	早送りオン
+Fast forward off	Avance rapide désactivée	Schneller Vorlauf aus	Avanzamento rapido disattivato	Avance rápido desactivado	Avanço rápido desligado	التقديم السريع متوقف	早送りオフ
+Screens swapped	Écrans inversés	Bildschirme getauscht	Schermi invertiti	Pantallas intercambiadas	Ecrãs trocados	تم تبديل الشاشتين	画面を入れ替えました
+Screens in their places	Écrans à leur place	Bildschirme an ihrem Platz	Schermi al loro posto	Pantallas en su sitio	Ecrãs no lugar	الشاشتان في مكانهما	画面を元に戻しました
+Layout: %s	Disposition : %s	Anordnung: %s	Disposizione: %s	Disposición: %s	Disposição: %s	الترتيب: %s	配置：%s
+Resumed	Reprise	Fortgesetzt	Ripreso	Reanudado	Retomado	تم الاستئناف	再開しました
+Paused (frame advance)	En pause (image par image)	Pausiert (Einzelbild)	In pausa (fotogramma per fotogramma)	En pausa (fotograma a fotograma)	Em pausa (fotograma a fotograma)	متوقف مؤقتًا (إطار بإطار)	一時停止中（コマ送り）
+Slow motion (half speed)	Ralenti (demi-vitesse)	Zeitlupe (halbe Geschwindigkeit)	Rallentatore (metà velocità)	Cámara lenta (media velocidad)	Câmara lenta (meia velocidade)	حركة بطيئة (نصف السرعة)	スロー（半分の速さ）
+Normal speed	Vitesse normale	Normale Geschwindigkeit	Velocità normale	Velocidad normal	Velocidade normal	السرعة العادية	通常の速さ
+Rewind: no older state	Retour arrière : plus d'état plus ancien	Zurückspulen: kein älterer Stand	Riavvolgi: nessuno stato precedente	Rebobinar: no hay estados anteriores	Rebobinar: sem estado anterior	الإرجاع: لا توجد حالة أقدم	巻き戻し：これ以上古いステートはありません
+Fast forward	Avance rapide	Schneller Vorlauf	Avanzamento rapido	Avance rápido	Avanço rápido	التقديم السريع	早送り
+Slow motion	Ralenti	Zeitlupe	Rallentatore	Cámara lenta	Câmara lenta	حركة بطيئة	スロー
+Rewind	Retour arrière	Zurückspulen	Riavvolgi	Rebobinar	Rebobinar	الإرجاع	巻き戻し
+HarissaDS	=	=	=	=	=	=	=
+Cannot load this ROM	Impossible de charger cette ROM	Dieses ROM kann nicht geladen werden	Impossibile caricare questa ROM	No se puede cargar esta ROM	Não é possível carregar esta ROM	تعذّر تحميل ملف ROM هذا	このROMを読み込めません
+This ROM's secure area is encrypted: copy bios7.bin to game:\\bios\\ or use a decrypted dump	La zone sécurisée de cette ROM est chiffrée : copiez bios7.bin dans game:\\bios\\ ou utilisez une copie déchiffrée	Der sichere Bereich dieses ROMs ist verschlüsselt: bios7.bin nach game:\\bios\\ kopieren oder einen entschlüsselten Dump verwenden	L'area sicura di questa ROM è cifrata: copia bios7.bin in game:\\bios\\ o usa un dump decifrato	El área segura de esta ROM está cifrada: copia bios7.bin en game:\\bios\\ o usa un volcado descifrado	A área segura desta ROM está cifrada: copie bios7.bin para game:\\bios\\ ou use uma cópia decifrada	المنطقة الآمنة في ملف ROM هذا مشفّرة: انسخ bios7.bin إلى game:\\bios\\ أو استخدم نسخة غير مشفّرة	このROMのセキュア領域は暗号化されています：bios7.bin を game:\\bios\\ にコピーするか、復号済みのダンプを使ってください
+No BIOS dumps: direct boot	Pas de copie du BIOS : démarrage direct	Keine BIOS-Dumps: Direktstart	Nessun dump del BIOS: avvio diretto	Sin volcados de la BIOS: arranque directo	Sem cópias do BIOS: arranque direto	لا توجد نسخ BIOS: تشغيل مباشر	BIOSダンプなし：直接起動
+Sharp pixels	Pixels nets	Scharfe Pixel	Pixel nitidi	Píxeles nítidos	Píxeis nítidos	بكسلات حادة	くっきりピクセル
+Smooth	Lissé	Weich	Morbido	Suave	Suave	ناعم	なめらか
+Sharp smooth	Net et lissé	Scharf und weich	Nitido e morbido	Nítido y suave	Nítido e suave	حاد وناعم	くっきり＋なめらか
+xBR	=	=	=	=	=	=	=
+LCD grid	Grille LCD	LCD-Raster	Griglia LCD	Rejilla LCD	Grelha LCD	شبكة LCD	液晶グリッド
+Scanlines	Lignes de balayage	Scanlines	Linee di scansione	Líneas de escaneo	Linhas de varrimento	خطوط المسح	走査線
+A	=	=	=	=	=	=	=
+B	=	=	=	=	=	=	=
+X	=	=	=	=	=	=	=
+Y	=	=	=	=	=	=	=
+LB	=	=	=	=	=	=	=
+RB	=	=	=	=	=	=	=
+LT	=	=	=	=	=	=	=
+RT	=	=	=	=	=	=	=
+START	=	=	=	=	=	=	=
+BACK	=	=	=	=	=	=	=
+Left stick click	Clic du stick gauche	Linker Stick gedrückt	Clic levetta sinistra	Clic del stick izquierdo	Clique do analógico esquerdo	الضغط على العصا اليسرى	左スティック押し込み
+Right stick click	Clic du stick droit	Rechter Stick gedrückt	Clic levetta destra	Clic del stick derecho	Clique do analógico direito	الضغط على العصا اليمنى	右スティック押し込み
+D-pad up	Croix haut	Steuerkreuz oben	Croce su	Cruceta arriba	Direcional cima	الأسهم أعلى	十字キー上
+D-pad down	Croix bas	Steuerkreuz unten	Croce giù	Cruceta abajo	Direcional baixo	الأسهم أسفل	十字キー下
+D-pad left	Croix gauche	Steuerkreuz links	Croce sinistra	Cruceta izquierda	Direcional esquerda	الأسهم يسار	十字キー左
+D-pad right	Croix droite	Steuerkreuz rechts	Croce destra	Cruceta derecha	Direcional direita	الأسهم يمين	十字キー右
+Left stick up	Stick gauche haut	Linker Stick oben	Levetta sinistra su	Stick izquierdo arriba	Analógico esquerdo cima	العصا اليسرى أعلى	左スティック上
+Left stick down	Stick gauche bas	Linker Stick unten	Levetta sinistra giù	Stick izquierdo abajo	Analógico esquerdo baixo	العصا اليسرى أسفل	左スティック下
+Left stick left	Stick gauche gauche	Linker Stick links	Levetta sinistra a sinistra	Stick izquierdo izquierda	Analógico esquerdo esquerda	العصا اليسرى يسار	左スティック左
+Left stick right	Stick gauche droite	Linker Stick rechts	Levetta sinistra a destra	Stick izquierdo derecha	Analógico esquerdo direita	العصا اليسرى يمين	左スティック右
+Right stick up	Stick droit haut	Rechter Stick oben	Levetta destra su	Stick derecho arriba	Analógico direito cima	العصا اليمنى أعلى	右スティック上
+Right stick down	Stick droit bas	Rechter Stick unten	Levetta destra giù	Stick derecho abajo	Analógico direito baixo	العصا اليمنى أسفل	右スティック下
+Right stick left	Stick droit gauche	Rechter Stick links	Levetta destra a sinistra	Stick derecho izquierda	Analógico direito esquerda	العصا اليمنى يسار	右スティック左
+Right stick right	Stick droit droite	Rechter Stick rechts	Levetta destra a destra	Stick derecho derecha	Analógico direito direita	العصا اليمنى يمين	右スティック右
+DS A	=	=	=	=	=	=	=
+DS B	=	=	=	=	=	=	=
+DS X	=	=	=	=	=	=	=
+DS Y	=	=	=	=	=	=	=
+DS L	=	=	=	=	=	=	=
+DS R	=	=	=	=	=	=	=
+DS START	=	=	=	=	=	=	=
+DS SELECT	=	=	=	=	=	=	=
+DS Up	DS Haut	DS Oben	DS Su	DS Arriba	DS Cima	DS أعلى	DS 上
+DS Down	DS Bas	DS Unten	DS Giù	DS Abajo	DS Baixo	DS أسفل	DS 下
+DS Left	DS Gauche	DS Links	DS Sinistra	DS Izquierda	DS Esquerda	DS يسار	DS 左
+DS Right	DS Droite	DS Rechts	DS Destra	DS Derecha	DS Direita	DS يمين	DS 右
+Microphone (blow)	Microphone (souffler)	Mikrofon (pusten)	Microfono (soffiare)	Micrófono (soplar)	Microfone (soprar)	الميكروفون (نفخ)	マイク（息を吹く）
+Touch the screen	Toucher l'écran	Bildschirm berühren	Tocca lo schermo	Tocar la pantalla	Tocar no ecrã	المس الشاشة	画面をタッチ
+Menu	Menu	Menü	Menu	Menú	Menu	القائمة	メニュー
+Fast forward on / off	Avance rapide oui / non	Schneller Vorlauf an / aus	Avanzamento rapido sì / no	Avance rápido sí / no	Avanço rápido sim / não	التقديم السريع تشغيل / إيقاف	早送り オン / オフ
+Fast forward (hold)	Avance rapide (maintenir)	Schneller Vorlauf (halten)	Avanzamento rapido (tieni premuto)	Avance rápido (mantener)	Avanço rápido (manter)	التقديم السريع (مع الضغط المستمر)	早送り（押している間）
+Quick save	Sauvegarde rapide	Schnellspeichern	Salvataggio rapido	Guardado rápido	Gravação rápida	حفظ سريع	クイックセーブ
+Quick load	Chargement rapide	Schnellladen	Caricamento rapido	Carga rápida	Carregamento rápido	تحميل سريع	クイックロード
+Swap screens	Inverser les écrans	Bildschirme tauschen	Inverti gli schermi	Intercambiar pantallas	Trocar ecrãs	تبديل الشاشتين	画面の入れ替え
+Next screen layout	Disposition suivante	Nächste Anordnung	Disposizione successiva	Siguiente disposición	Disposição seguinte	الترتيب التالي	次の画面配置
+Screenshot	Capture d'écran	Bildschirmfoto	Screenshot	Captura de pantalla	Captura de ecrã	لقطة شاشة	スクリーンショット
+Rewind (hold)	Retour arrière (maintenir)	Zurückspulen (halten)	Riavvolgi (tieni premuto)	Rebobinar (mantener)	Rebobinar (manter)	الإرجاع (مع الضغط المستمر)	巻き戻し（押している間）
+Pause	Pause	Pause	Pausa	Pausa	Pausa	إيقاف مؤقت	一時停止
+Frame advance (paused)	Image par image (en pause)	Einzelbild (pausiert)	Fotogramma per fotogramma (in pausa)	Fotograma a fotograma (en pausa)	Fotograma a fotograma (em pausa)	إطار بإطار (أثناء الإيقاف)	コマ送り（一時停止中）
+Slow motion on / off	Ralenti oui / non	Zeitlupe an / aus	Rallentatore sì / no	Cámara lenta sí / no	Câmara lenta sim / não	الحركة البطيئة تشغيل / إيقاف	スロー オン / オフ
+Close / open the lid	Fermer / ouvrir le couvercle	Deckel schließen / öffnen	Chiudi / apri il coperchio	Cerrar / abrir la tapa	Fechar / abrir a tampa	إغلاق / فتح الغطاء	ふたを閉じる / 開ける
+Tap point 1	Point de toucher 1	Tippunkt 1	Punto di tocco 1	Punto de toque 1	Ponto de toque 1	نقطة اللمس 1	タッチ位置 1
+Tap point 2	Point de toucher 2	Tippunkt 2	Punto di tocco 2	Punto de toque 2	Ponto de toque 2	نقطة اللمس 2	タッチ位置 2
+Tap point 3	Point de toucher 3	Tippunkt 3	Punto di tocco 3	Punto de toque 3	Ponto de toque 3	نقطة اللمس 3	タッチ位置 3
+Tap point 4	Point de toucher 4	Tippunkt 4	Punto di tocco 4	Punto de toque 4	Ponto de toque 4	نقطة اللمس 4	タッチ位置 4
+ok	=	=	=	=	=	تم	OK
+out of memory	mémoire insuffisante	Speicher voll	memoria insufficiente	memoria insuficiente	memória insuficiente	الذاكرة غير كافية	メモリ不足です
+not a HarissaDS save state	pas un état de sauvegarde HarissaDS	kein HarissaDS-Speicherstand	non è uno stato di salvataggio HarissaDS	no es un estado guardado de HarissaDS	não é um estado guardado do HarissaDS	ليست حالة محفوظة من HarissaDS	HarissaDSのステートではありません
+save state from a newer (or unknown) version	état d'une version plus récente (ou inconnue)	Speicherstand einer neueren (oder unbekannten) Version	stato di una versione più recente (o sconosciuta)	estado de una versión más reciente (o desconocida)	estado de uma versão mais recente (ou desconhecida)	حالة من إصدار أحدث (أو غير معروف)	新しい（または不明な）バージョンのステートです
+save state made with another game	état créé avec un autre jeu	Speicherstand eines anderen Spiels	stato creato con un altro gioco	estado creado con otro juego	estado criado com outro jogo	حالة محفوظة من لعبة أخرى	別のゲームのステートです
+save state made with other BIOS or firmware files	état créé avec d'autres fichiers BIOS ou firmware	Speicherstand mit anderen BIOS- oder Firmware-Dateien	stato creato con altri file BIOS o firmware	estado creado con otros archivos de BIOS o firmware	estado criado com outros ficheiros de BIOS ou firmware	حالة محفوظة بملفات BIOS أو برنامج ثابت أخرى	別のBIOSまたはファームウェアで作られたステートです
+damaged save state (checksum)	état endommagé (somme de contrôle)	beschädigter Speicherstand (Prüfsumme)	stato danneggiato (checksum)	estado dañado (suma de comprobación)	estado danificado (soma de verificação)	حالة تالفة (المجموع الاختباري)	ステートが壊れています（チェックサム）
+damaged or truncated save state	état endommagé ou tronqué	beschädigter oder unvollständiger Speicherstand	stato danneggiato o troncato	estado dañado o truncado	estado danificado ou truncado	حالة تالفة أو ناقصة	ステートが壊れているか不完全です
+unknown error	erreur inconnue	unbekannter Fehler	errore sconosciuto	error desconocido	erro desconhecido	خطأ غير معروف	不明なエラー
+USA	États-Unis	=	=	EE. UU.	EUA	الولايات المتحدة	アメリカ
+Europe	=	Europa	Europa	Europa	Europa	أوروبا	ヨーロッパ
+Japan	Japon	=	Giappone	Japón	Japão	اليابان	日本
+Korea	Corée	=	Corea	Corea	Coreia	كوريا	韓国
+China	Chine	=	Cina	=	=	الصين	中国
+Germany	Allemagne	Deutschland	Germania	Alemania	Alemanha	ألمانيا	ドイツ
+France	=	Frankreich	Francia	Francia	França	فرنسا	フランス
+Italy	Italie	Italien	Italia	Italia	Itália	إيطاليا	イタリア
+Spain	Espagne	Spanien	Spagna	España	Espanha	إسبانيا	スペイン
+Netherlands	Pays-Bas	Niederlande	Paesi Bassi	Países Bajos	Países Baixos	هولندا	オランダ
+Australia	Australie	Australien	=	=	Austrália	أستراليا	オーストラリア
+International	=	=	Internazionale	Internacional	Internacional	دولية	国際版
+Homebrew	=	=	=	=	=	إنتاج مستقل	自作ソフト
+DSi enhanced	Amélioré DSi	DSi-erweitert	Migliorato per DSi	Mejorado para DSi	Melhorado para DSi	محسنة لجهاز DSi	DSi対応
+DSi only	DSi uniquement	Nur DSi	Solo DSi	Solo DSi	Só DSi	لجهاز DSi فقط	DSi専用
+GAME CODE	CODE DU JEU	SPIELCODE	CODICE GIOCO	CÓDIGO	CÓDIGO	رمز اللعبة	ゲームコード
+CARTRIDGE	CARTOUCHE	MODUL	CARTUCCIA	CARTUCHO	CARTUCHO	الخرطوشة	カートリッジ
+FILE	FICHIER	DATEI	=	ARCHIVO	FICHEIRO	الملف	ファイル
+Covers: %d / %d	Jaquettes : %d / %d	Cover: %d / %d	Copertine: %d / %d	Carátulas: %d / %d	Capas: %d / %d	الأغلفة: %d / %d	パッケージ画像：%d / %d
+No game found	Aucun jeu trouvé	Kein Spiel gefunden	Nessun gioco trovato	No se encontró ningún juego	Nenhum jogo encontrado	لم يُعثر على أي لعبة	ゲームが見つかりません
+Copy your games (.nds or .zip)	Copiez vos jeux (.nds ou .zip)	Kopiere deine Spiele (.nds oder .zip)	Copia i tuoi giochi (.nds o .zip)	Copia tus juegos (.nds o .zip)	Copie os seus jogos (.nds ou .zip)	انسخ ألعابك (.nds أو .zip)	ゲーム（.nds または .zip）を
+into game:\\roms\\	dans game:\\roms\\	nach game:\\roms\\	in game:\\roms\\	en game:\\roms\\	para game:\\roms\\	إلى game:\\roms\\	game:\\roms\\ にコピーしてください
+A:Play|LB/RB:Page|Y:Settings|X:About|BACK:Quit	A:Jouer|LB/RB:Page|Y:Paramètres|X:À propos|BACK:Quitter	A:Spielen|LB/RB:Seite|Y:Einstellungen|X:Info|BACK:Beenden	A:Gioca|LB/RB:Pagina|Y:Impostazioni|X:Informazioni|BACK:Esci	A:Jugar|LB/RB:Página|Y:Ajustes|X:Acerca de|BACK:Salir	A:Jogar|LB/RB:Página|Y:Definições|X:Sobre|BACK:Sair	A:لعب|LB/RB:صفحة|Y:الإعدادات|X:حول|BACK:خروج	A:プレイ|LB/RB:ページ|Y:設定|X:情報|BACK:終了
+Y:Settings|X:About|BACK:Quit	Y:Paramètres|X:À propos|BACK:Quitter	Y:Einstellungen|X:Info|BACK:Beenden	Y:Impostazioni|X:Informazioni|BACK:Esci	Y:Ajustes|X:Acerca de|BACK:Salir	Y:Definições|X:Sobre|BACK:Sair	Y:الإعدادات|X:حول|BACK:خروج	Y:設定|X:情報|BACK:終了
+A:OK	=	=	=	A:Aceptar	=	A:موافق	A:OK
+Picture	Image	Bild	Immagine	Imagen	Imagem	الصورة	画面
+Sound	Son	Ton	Audio	Sonido	Som	الصوت	サウンド
+Emulation	Émulation	=	Emulazione	Emulación	Emulação	المحاكاة	エミュレーション
+Interface	=	Oberfläche	Interfaccia	Interfaz	Interface	الواجهة	インターフェース
+DS console	Console DS	DS-Konsole	Console DS	Consola DS	Consola DS	جهاز DS	DS本体
+A:Select|B:Back	A:Choisir|B:Retour	A:Auswählen|B:Zurück	A:Seleziona|B:Indietro	A:Elegir|B:Volver	A:Escolher|B:Voltar	A:اختيار|B:رجوع	A:決定|B:戻る
+This game	Ce jeu	Dieses Spiel	Questo gioco	Este juego	Este jogo	هذه اللعبة	このゲーム
+Download all covers	Télécharger toutes les jaquettes	Alle Cover herunterladen	Scarica tutte le copertine	Descargar todas las carátulas	Transferir todas as capas	تنزيل كل الأغلفة	パッケージ画像をすべてダウンロード
+Back	Retour	Zurück	Indietro	Volver	Voltar	رجوع	戻る
+Version %s	=	=	Versione %s	Versión %s	Versão %s	الإصدار %s	バージョン %s
+Built %s	Compilé le %s	Erstellt am %s	Compilato il %s	Compilado el %s	Compilado a %s	بُني في %s	ビルド %s
+A Nintendo DS emulator for the Xbox 360, accuracy first	Un émulateur Nintendo DS pour la Xbox 360, la précision avant tout	Ein Nintendo-DS-Emulator für die Xbox 360, Genauigkeit zuerst	Un emulatore Nintendo DS per Xbox 360, la precisione prima di tutto	Un emulador de Nintendo DS para Xbox 360, la precisión ante todo	Um emulador de Nintendo DS para a Xbox 360, a precisão acima de tudo	محاكي Nintendo DS لجهاز Xbox 360، الدقة أولًا	精度を最優先した Xbox 360 用ニンテンドーDSエミュレーター
+Created by	Créé par	Entwickelt von	Creato da	Creado por	Criado por	من تطوير	制作
+THE ENGINE	LE MOTEUR	DIE ENGINE	IL MOTORE	EL MOTOR	O MOTOR	المحرك	エンジン
+Written from scratch. The ARM9 and ARM7 are recompiled to PowerPC; the 2D engines and the 3D run on the Xenos GPU, the 3D in an exact mode that matches the DS pixel for pixel. Checked frame by frame against a reference emulator.	Écrit de zéro. L'ARM9 et l'ARM7 sont recompilés en PowerPC ; les moteurs 2D et la 3D tournent sur le GPU Xenos, la 3D dans un mode exact identique à la DS au pixel près. Vérifié image par image avec un émulateur de référence.	Von Grund auf neu geschrieben. ARM9 und ARM7 werden nach PowerPC rekompiliert; die 2D-Einheiten und das 3D laufen auf der Xenos-GPU, das 3D in einem exakten Modus, der dem DS pixelgenau entspricht. Bild für Bild mit einem Referenz-Emulator geprüft.	Scritto da zero. ARM9 e ARM7 sono ricompilati in PowerPC; i motori 2D e il 3D girano sulla GPU Xenos, il 3D in una modalità esatta identica al DS pixel per pixel. Verificato fotogramma per fotogramma con un emulatore di riferimento.	Escrito desde cero. El ARM9 y el ARM7 se recompilan a PowerPC; los motores 2D y el 3D funcionan en la GPU Xenos, el 3D en un modo exacto idéntico a la DS píxel a píxel. Comprobado fotograma a fotograma con un emulador de referencia.	Escrito de raiz. O ARM9 e o ARM7 são recompilados para PowerPC; os motores 2D e o 3D correm na GPU Xenos, o 3D num modo exato idêntico à DS píxel a píxel. Verificado imagem a imagem com um emulador de referência.	مكتوب من الصفر. يُعاد تصريف المعالجين ARM9 وARM7 إلى PowerPC، وتعمل محركات الرسوم ثنائية الأبعاد والرسوم ثلاثية الأبعاد على معالج الرسوم Xenos، والثلاثية الأبعاد في وضع دقيق يطابق جهاز DS بكسلًا ببكسل. يُتحقق منه إطارًا بإطار مقارنةً بمحاكٍ مرجعي.	ゼロから開発。ARM9 と ARM7 は PowerPC に再コンパイルされ、2D エンジンと 3D は Xenos GPU で動作し、3D は DS とピクセル単位で一致する正確モードで描画されます。参照エミュレーターとフレームごとに照合しています。
+THANKS	REMERCIEMENTS	DANK	RINGRAZIAMENTI	AGRADECIMIENTOS	AGRADECIMENTOS	شكر	謝辞
+Martin Korth (GBATEK); the melonDS, NooDS and DeSmuME authors; StrikerX3 and Jakly for their DS hardware research; GameTDB for the covers.	Martin Korth (GBATEK) ; les auteurs de melonDS, NooDS et DeSmuME ; StrikerX3 et Jakly pour leurs recherches sur le matériel de la DS ; GameTDB pour les jaquettes.	Martin Korth (GBATEK); die Autoren von melonDS, NooDS und DeSmuME; StrikerX3 und Jakly für ihre Forschung zur DS-Hardware; GameTDB für die Cover.	Martin Korth (GBATEK); gli autori di melonDS, NooDS e DeSmuME; StrikerX3 e Jakly per le loro ricerche sull'hardware del DS; GameTDB per le copertine.	Martin Korth (GBATEK); los autores de melonDS, NooDS y DeSmuME; StrikerX3 y Jakly por su investigación del hardware de la DS; GameTDB por las carátulas.	Martin Korth (GBATEK); os autores do melonDS, NooDS e DeSmuME; StrikerX3 e Jakly pela sua investigação do hardware da DS; GameTDB pelas capas.	Martin Korth (GBATEK)، ومؤلفو melonDS وNooDS وDeSmuME، وStrikerX3 وJakly لأبحاثهما في عتاد DS، وGameTDB للأغلفة.	Martin Korth（GBATEK）、melonDS・NooDS・DeSmuME の作者の皆さん、DS ハードウェアを研究した StrikerX3 と Jakly、パッケージ画像の GameTDB に感謝します。
+B:Back	B:Retour	B:Zurück	B:Indietro	B:Volver	B:Voltar	B:رجوع	B:戻る
+Saved	Enregistré	Gespeichert	Salvato	Guardado	Guardado	محفوظ	保存済み
+State slot	Emplacement	Speicherplatz	Slot	Ranura	Espaço	الخانة	スロット
+%d of %d on	%d sur %d actifs	%d von %d an	%d su %d attivi	%d de %d activos	%d de %d ativos	%d من %d مفعّل	%d / %d オン
+Choose your language	Choisissez votre langue	Wähle deine Sprache	Scegli la lingua	Elige tu idioma	Escolha o seu idioma	اختر لغتك	言語を選んでください
+HarissaDS %s is available on GitHub	HarissaDS %s est disponible sur GitHub	HarissaDS %s ist auf GitHub verfügbar	HarissaDS %s è disponibile su GitHub	HarissaDS %s está disponible en GitHub	HarissaDS %s está disponível no GitHub	الإصدار %s من HarissaDS متاح على GitHub	HarissaDS %s が GitHub で公開されています
+Your saves, settings and games are kept.	Vos sauvegardes, réglages et jeux sont conservés.	Spielstände, Einstellungen und Spiele bleiben erhalten.	Salvataggi, impostazioni e giochi vengono conservati.	Se conservan tus partidas, ajustes y juegos.	Seus saves, configurações e jogos são mantidos.	تُحفظ ملفات الحفظ والإعدادات والألعاب كما هي.	セーブデータ、設定、ゲームはそのまま残ります。
+HarissaDS %s is available (you have %s). Install it now?	HarissaDS %s est disponible (vous avez la %s). L'installer maintenant ?	HarissaDS %s ist verfügbar (installiert: %s). Jetzt installieren?	HarissaDS %s è disponibile (hai la %s). Installarla ora?	HarissaDS %s está disponible (tienes la %s). ¿Instalarla ahora?	HarissaDS %s está disponível (você tem a %s). Instalar agora?	الإصدار %s من HarissaDS متاح (لديك الإصدار %s). هل تريد تثبيته الآن؟	HarissaDS %s が利用できます（現在のバージョン: %s）。今すぐインストールしますか？
+Update	Mise à jour	Update	Aggiornamento	Actualización	Atualização	تحديث	アップデート
+A:Install|B:Later	A:Installer|B:Plus tard	A:Installieren|B:Später	A:Installa|B:Più tardi	A:Instalar|B:Más tarde	A:Instalar|B:Mais tarde	A:تثبيت|B:لاحقًا	A:インストール|B:あとで
+Downloading HarissaDS %s	Téléchargement de HarissaDS %s	HarissaDS %s wird heruntergeladen	Download di HarissaDS %s	Descargando HarissaDS %s	Baixando o HarissaDS %s	جارٍ تنزيل HarissaDS %s	HarissaDS %s をダウンロード中
+%u / %u MB	%u / %u Mo	=	=	=	=	%u / %u م.ب	=
+B:Cancel	B:Annuler	B:Abbrechen	B:Annulla	B:Cancelar	B:Cancelar	B:إلغاء	B:キャンセル
+Checking the download	Vérification du téléchargement	Download wird geprüft	Verifica del download	Comprobando la descarga	Verificando o download	جارٍ التحقق من التنزيل	ダウンロードを確認中
+Unpacking	Décompression	Entpacken	Estrazione	Descomprimiendo	Descompactando	جارٍ فك الضغط	展開中
+Installing	Installation	Installation	Installazione	Instalando	Instalando	جارٍ التثبيت	インストール中
+Update checked (test run): nothing was replaced.	Mise à jour vérifiée (essai) : rien n'a été remplacé.	Update geprüft (Testlauf): nichts wurde ersetzt.	Aggiornamento verificato (prova): nulla è stato sostituito.	Actualización comprobada (prueba): no se reemplazó nada.	Atualização verificada (teste): nada foi substituído.	تم التحقق من التحديث (تجربة): لم يُستبدل أي شيء.	アップデートを確認しました（テスト）：何も置き換えていません。
+HarissaDS %s is installed. Restarting...	HarissaDS %s est installé. Redémarrage...	HarissaDS %s ist installiert. Neustart...	HarissaDS %s è installato. Riavvio...	HarissaDS %s está instalado. Reiniciando...	HarissaDS %s está instalado. Reiniciando...	تم تثبيت HarissaDS %s. جارٍ إعادة التشغيل...	HarissaDS %s をインストールしました。再起動します...
+The update failed: nothing was changed.	La mise à jour a échoué : rien n'a été modifié.	Das Update ist fehlgeschlagen: nichts wurde geändert.	L'aggiornamento non è riuscito: nulla è stato modificato.	La actualización falló: no se cambió nada.	A atualização falhou: nada foi alterado.	فشل التحديث: لم يتغير أي شيء.	アップデートに失敗しました：何も変更されていません。
+Check for updates	Rechercher les mises à jour	Nach Updates suchen	Cerca aggiornamenti	Buscar actualizaciones	Procurar atualizações	البحث عن تحديثات	アップデートを確認

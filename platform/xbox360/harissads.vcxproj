@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- HarissaDS, Xbox 360 target (Visual Studio 2010 + Xbox 360 SDK).
+       Outputs go to platform\xbox360\<Configuration>\ (the XDK platform sets them). -->
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|Xbox 360">
+      <Configuration>Debug</Configuration>
+      <Platform>Xbox 360</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|Xbox 360">
+      <Configuration>Release</Configuration>
+      <Platform>Xbox 360</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{7D2A4E19-5B3C-4F86-9A1D-2C6E8B4F0D57}</ProjectGuid>
+    <Keyword>Xbox360Proj</Keyword>
+    <ProjectName>harissads</ProjectName>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Xbox 360'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <CharacterSet>MultiByte</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Xbox 360'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+    <CharacterSet>MultiByte</CharacterSet>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="PropertySheets">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+  <PropertyGroup>
+    <HdsRepoRoot>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\..'))\</HdsRepoRoot>
+    <HdsVersion>$([System.IO.File]::ReadAllText('$(HdsRepoRoot)VERSION').Trim())</HdsVersion>
+    <LinkIncremental>false</LinkIncremental>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <WarningLevel>Level3</WarningLevel>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+      <ExceptionHandling>Async</ExceptionHandling>
+      <BufferSecurityCheck>false</BufferSecurityCheck>
+      <RuntimeTypeInfo>false</RuntimeTypeInfo>
+      <PreprocessorDefinitions>_XBOX;Z_SOLO;HDS_VERSION=$(HdsVersion);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(HdsRepoRoot);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <CompileAs>CompileAsCpp</CompileAs>
+    </ClCompile>
+    <Link>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <ProgramDatabaseFile>$(OutDir)$(ProjectName).pdb</ProgramDatabaseFile>
+      <GenerateMapFile>true</GenerateMapFile>
+    </Link>
+    <ImageXex>
+      <ConfigurationFile>title\xex.xml</ConfigurationFile>
+      <!-- Title data (name "HarissaDS", 64x64 title image) for the dashboards (Aurora): an XDBF/SPA
+           section named after the title ID, built from title\harissads.gameconfig below. -->
+      <AdditionalSections>48414453=$(OutDir)spa.bin</AdditionalSections>
+    </ImageXex>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Xbox 360'">
+    <ClCompile>
+      <Optimization>Disabled</Optimization>
+      <RuntimeLibrary>MultiThreadedDebug</RuntimeLibrary>
+      <PreprocessorDefinitions>_DEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <AdditionalOptions>/SECTION:.jitc,ERW %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalDependencies>xapilibd.lib;d3d9d.lib;d3dx9d.lib;xgraphicsd.lib;xboxkrnl.lib;xaudiod2.lib;xmcored.lib;xinput2.lib;xnetd.lib;xbdm.lib</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Xbox 360'">
+    <ClCompile>
+      <Optimization>Full</Optimization>
+      <FavorSizeOrSpeed>Speed</FavorSizeOrSpeed>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <StringPooling>true</StringPooling>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <PreprocessorDefinitions>NDEBUG;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <Link>
+      <OptimizeReferences>true</OptimizeReferences>
+      <EnableCOMDATFolding>true</EnableCOMDATFolding>
+      <AdditionalOptions>/SECTION:.jitc,ERW %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalDependencies>xapilib.lib;d3d9.lib;d3dx9.lib;xgraphics.lib;xboxkrnl.lib;xaudio2.lib;xmcore.lib;xinput2.lib;xnet.lib</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+  <!-- The portable core and the unit tests are picked up by wildcard: object
+       files share one directory, so source file names must be unique across
+       core/ and tests/unit/. -->
+  <ItemGroup>
+    <ClCompile Include="..\..\core\**\*.cpp" />
+    <ClCompile Include="..\..\tests\unit\*.cpp" />
+    <!-- The reference framework (its unit tests run on the console; the console test mode comes later). -->
+    <ClCompile Include="..\..\tests\ref\*.cpp" />
+    <ClCompile Include="..\host\png_write.cpp" />
+    <!-- zlib, inflate only (zipped ROMs, PNG), compiled as C. -->
+    <ClCompile Include="..\..\third_party\zlib\adler32.c;..\..\third_party\zlib\crc32.c;..\..\third_party\zlib\inffast.c;..\..\third_party\zlib\inflate.c;..\..\third_party\zlib\inftrees.c;..\..\third_party\zlib\zutil.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="main.cpp" />
+    <ClCompile Include="xb_audio.cpp" />
+    <ClCompile Include="xb_ui.cpp" />
+    <ClCompile Include="xb_lang.cpp" />
+    <ClCompile Include="xb_net.cpp">
+      <AdditionalIncludeDirectories>..\..\third_party\bearssl\inc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <!-- BearSSL 0.6 (TLS: the update check and box art downloads), compiled as C; no OS random or
+         time source (xb_net.cpp gives both), portable code paths only. As in HarissaDC. -->
+    <ClCompile Include="..\..\third_party\bearssl\src\**\*.c">
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <AdditionalIncludeDirectories>..\..\third_party\bearssl\inc;..\..\third_party\bearssl\src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;BR_USE_WIN32_RAND=0;BR_USE_WIN32_TIME=0;BR_USE_URANDOM=0;BR_USE_UNIX_TIME=0;BR_RDRAND=0;BR_AES_X86NI=0;BR_SSE2=0;BR_POWER8=0;BR_INT128=0;BR_UMUL128=0;BR_LE_UNALIGNED=0;BR_BE_UNALIGNED=0;BR_64=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="xb_update.cpp" />
+    <ClCompile Include="xb_menu.cpp" />
+    <ClCompile Include="xb_art.cpp" />
+    <ClCompile Include="xb_screen.cpp" />
+    <ClCompile Include="xb_codemem.cpp" />
+    <ClCompile Include="xb_gpu2d.cpp" />
+    <ClCompile Include="xb_gpu3d.cpp" />
+    <ClCompile Include="xb_thread.cpp" />
+    <ClCompile Include="xb_shcache.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="..\..\core\**\*.h" />
+    <ClInclude Include="..\..\tests\unit\*.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="title\xex.xml" />
+    <None Include="title\art\icon.png" />
+  </ItemGroup>
+  <ItemGroup>
+    <CustomBuild Include="title\harissads.gameconfig">
+      <Message>Build SPA file from %(FullPath)</Message>
+      <Command>"$(XEDK)\bin\win32\spac.exe" -nologo -noh -forceoverwrite -o "$(OutDir)spa.bin" "%(FullPath)"</Command>
+      <AdditionalInputs>title\art\icon.png</AdditionalInputs>
+      <Outputs>$(OutDir)spa.bin</Outputs>
+    </CustomBuild>
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>

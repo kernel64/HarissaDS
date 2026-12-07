@@ -1,0 +1,49 @@
+# ---- Build outputs (all targets) ----
+*.obj
+*.o
+*.a
+*.lib
+*.pdb
+*.ilk
+*.exp
+*.map
+*.exe
+*.xex
+*.xdb
+*.pe
+*.pch
+*.idb
+*.tlog
+*.lastbuildstate
+*.unsuccessfulbuild
+*.cache
+*.log
+spa.bin
+Debug/
+Release/
+build/
+build-*/
+out/
+release/
+CMakeUserPresets.json
+__pycache__/
+
+# ---- Visual Studio per-user / intermediate files ----
+.vs/
+ipch/
+*.sdf
+*.suo
+*.opensdf
+*.vcxproj.user
+
+# ---- Never commit game images, BIOS / firmware dumps or saves ----
+*.nds
+*.srl
+*.dsi
+*.zip
+*.7z
+*.bin
+*.sav
+
+# Noto Sans JP (4.5 MB each): fetched by hand, see tools/gen_ui_atlas.py
+third_party/noto-jp/*.otf

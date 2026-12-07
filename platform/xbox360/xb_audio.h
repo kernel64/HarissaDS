@@ -1,0 +1,37 @@
+// HarissaDS - (from HarissaDS / Harissa64 V2) XAudio2 output of the AI buffers (Xbox 360).
+//
+// Each AI buffer is copied into a ring of slots and queued unmodified: the
+// N64 writes big-endian 16-bit stereo, which is the console's native PCM.
+// The source voice runs at the game's DAC rate (XAudio2 resamples) and is
+// recreated when the rate changes. The emulation is paced by the queue: the
+// main loop waits while more than xb_audio_target_ms() are queued. Rate
+// control and re-buffering keep the sound continuous (see xb_audio.cpp).
+#ifndef XB_AUDIO_H
+#define XB_AUDIO_H
+
+#include "../../core/common/hds_types.h"
+
+#define XB_AUDIO_DEFAULT_MS 500   // user choice (2026-10-09, sound cuts at 250 in the Rare games); V1 used 100: one underrun every 2 s on OoT
+
+int xb_audio_init(void);
+// Queue target (ini audioms=, 40..500): the pacing threshold and the fill the
+// rate control aims for; playback (re)starts at 60 % of it.
+void xb_audio_set_target_ms(int ms);
+// Output volume in percent (0-100; 100 = the samples as mixed).
+void xb_audio_set_volume(int percent);
+int xb_audio_target_ms(void);
+void xb_audio_shutdown(void);
+// Time stretching (pitch kept) while the emulation runs below full speed
+// (harissacube.ini audiostretch=1): continuous sound instead of cuts.
+void xb_audio_set_stretch(int on);
+// The AI sink (HdsSystem::aiSink).
+void xb_audio_sink(void *user, const u8 *samples, u32 len, u32 rate);
+// Milliseconds of sound queued and not played yet (-1: no sound queued for
+// a while, pace on the clock instead).
+int xb_audio_queued_ms(void);
+
+// playedHz: stereo frames the voice really played per second (QPC) since the last reset.
+struct XbAudioStats { u32 buffers, underruns, fillMs, ratioPermille, playedHz, submittedHz, dropped; };
+void xb_audio_stats(XbAudioStats *out, int reset);
+
+#endif
