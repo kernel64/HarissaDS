@@ -53,6 +53,9 @@ void hds_gpu2d_defer_write(HdsDs *ds, int engine, int reason);
 // palettes: the BG half is kept as a snapshot for the lines recorded so far
 // instead (hds_g2d.h).
 void hds_gpu2d_pal_write(HdsDs *ds, int engine, u32 off);
+// The same for a write (not yet done) of `size` bytes `v` at offset `off` of an engine's OAM: the frame stays
+// deferred when the OBJs it changes show on none of the lines recorded so far.
+void hds_gpu2d_oam_write(HdsDs *ds, int engine, u32 off, int size, u32 v);
 
 // 3D unit state lives behind ds->gpu3d (allocated by the 3D module).
 void hds_gpu3d_reset(HdsDs *ds);

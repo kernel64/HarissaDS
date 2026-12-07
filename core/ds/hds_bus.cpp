@@ -346,6 +346,24 @@ static HDS_INLINE void write9_bus(HdsDs *ds, u32 addr, u32 v, int size)
             break;
         case 0x06:
             if (size == 1) return;   // 8-bit writes to VRAM are ignored
+            // BG / OBJ VRAM written with the value it already holds (games copy the same tiles / maps every
+            // frame, mid-frame: Castlevania DoS 32 KB a frame): nothing changes for anyone, so no worker sync
+            // and the deferred GPU frames go on. Only where one bank is mapped (several: the read is their OR)
+            // and never LCDC memory, which engine A's queued capture lines may still write.
+            if (((addr >> 21) & 7) < 4)
+            {
+                int page;
+                u16 *t = vram_page9(ds, addr, &page);
+                u16 m = t[page];
+                if (m && !(m & (m - 1)))
+                {
+                    int b = 0;
+                    const u8 *q;
+                    while (!(m & 1)) { m >>= 1; b++; }
+                    q = vram_ptr(ds, t, page, b, addr);
+                    if (size == 4 ? hds_load_le32(q) == v : hds_load_le16(q) == (u16)v) return;
+                }
+            }
             // engine B's BG / OBJ VRAM (the only VRAM it reads that a CPU or DMA
             // can write): its queued lines are rendered first
             if (ds->gx2dPending && ((addr >> 21) & 5) == 1) hds_gpu2d_sync_worker(ds);
@@ -365,7 +383,7 @@ static HDS_INLINE void write9_bus(HdsDs *ds, u32 addr, u32 v, int size)
             if (size == 4 ? hds_load_le32(p) == v : hds_load_le16(p) == (u16)v) return;   // (as for the palettes)
             if (addr & 0x400) ds->gx2dOamDirty = 1;   // engine B's half
             else ds->gx2dOamDirtyA = 1;
-            if (ds->g2dDefer) hds_gpu2d_defer_write(ds, (int)((addr >> 10) & 1), HDS_G2D_R_OAM);
+            if (ds->g2dDefer) hds_gpu2d_oam_write(ds, (int)((addr >> 10) & 1), addr & 0x3FF, size, v);
             break;
         case 0x08: case 0x09: gba_slot_write(ds, 0, addr, v); return;
         default: return;

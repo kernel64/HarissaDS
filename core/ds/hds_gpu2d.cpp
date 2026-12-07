@@ -987,6 +987,66 @@ void hds_gpu2d_defer_write(HdsDs *ds, int engine, int reason)
     if (g) defer_flush(ds, g, &g->e[engine & 1], reason, ds->line);
 }
 
+// The display lines OBJ `k` covers (attr0 / attr1 given), as a test against lines [0, lim): 1 if it shows on
+// one of them. A hidden OBJ covers none; an undefined shape counts as covering everything.
+static int obj_hits(u16 a0, u16 a1, int lim)
+{
+    static const u8 s_h[3][4] = { { 8, 16, 32, 64 }, { 8, 8, 16, 32 }, { 16, 32, 32, 64 } };
+    int shape = a0 >> 14, h, y, r;
+    if ((a0 & 0x300) == 0x200) return 0;   // not affine, disabled
+    if (shape == 3) return 1;
+    h = s_h[shape][a1 >> 14];
+    if ((a0 & 0x300) == 0x300) h *= 2;      // affine, double size
+    y = a0 & 0xFF;
+    for (r = 0; r < h; r++)
+        if (((y + r) & 0xFF) < lim) return 1;
+    return 0;
+}
+
+void hds_gpu2d_oam_write(HdsDs *ds, int engine, u32 off, int size, u32 v)
+{
+    HdsGpu2d *g = G(ds);
+    Gpu2dEngine *e;
+    const u8 *oam;
+    u8 obj[8];
+    int lim, k, j, hw;
+    if (!g) return;
+    e = &g->e[engine & 1];
+    if (!e->defer) return;
+    if (!e->recLines) return;   // no line has read OAM yet: the frame end reads the new values
+    // The recorded lines (and one more: OBJs are fetched a line ahead) read OAM at the frame end: a write
+    // changes nothing for them if the OBJ it touches shows on none of them, before or after the write (for an
+    // affine parameter: every affine OBJ using that group). Otherwise they are rendered in software first.
+    lim = e->recLines + 1;
+    oam = ds->oam + (e->id ? 0x400 : 0);
+    off &= 0x3FF;
+    k = (int)(off >> 3);
+    for (hw = 0; hw < size / 2; hw++)
+    {
+        int at = (int)(off & 7) + hw * 2;
+        if (hds_load_le16(oam + k * 8 + at) == (u16)(v >> (hw * 16))) continue;   // this half keeps its value
+        if (at < 6)
+        {
+            memcpy(obj, oam + k * 8, 8);
+            hds_store_le16(obj + at, (u16)(v >> (hw * 16)));
+            if (obj_hits(hds_load_le16(oam + k * 8), hds_load_le16(oam + k * 8 + 2), lim) ||
+                obj_hits(hds_load_le16(obj), hds_load_le16(obj + 2), lim))
+                break;
+        }
+        else
+        {
+            int grp = k >> 2;
+            for (j = 0; j < 128; j++)
+            {
+                u16 a0 = hds_load_le16(oam + j * 8), a1 = hds_load_le16(oam + j * 8 + 2);
+                if ((a0 & 0x100) && ((a1 >> 9) & 31) == grp && obj_hits(a0, a1, lim)) break;
+            }
+            if (j < 128) break;
+        }
+    }
+    if (hw < size / 2) defer_flush(ds, g, e, HDS_G2D_R_OAM, ds->line);
+}
+
 void hds_gpu2d_pal_write(HdsDs *ds, int engine, u32 off)
 {
     HdsGpu2d *g = G(ds);

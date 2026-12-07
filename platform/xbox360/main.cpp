@@ -2693,8 +2693,8 @@ static int game_menu(HdsDs *ds, int set)
         _snprintf(v, sizeof(v) - 1, TR("%d of %d on"), on, s_nCheats);
         v[sizeof(v) - 1] = 0;
         UiMenuAdd(&m, M_CHEATS, TR("Cheats"), on ? v : NULL);
-        UiMenuAdd(&m, M_LID, s_lid ? TR("Open the lid") : TR("Close the lid"), NULL);
         UiMenuAdd(&m, M_SETTINGS, TR("Settings"), NULL);
+        UiMenuAdd(&m, M_LID, s_lid ? TR("Open the lid") : TR("Close the lid"), NULL);
         UiMenuAdd(&m, M_RESET, TR("Reset"), NULL);
         UiMenuAdd(&m, M_LIST, TR("Games list"), NULL);
         UiMenuAdd(&m, M_QUIT, TR("Quit"), NULL);

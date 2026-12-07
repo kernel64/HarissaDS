@@ -19,10 +19,16 @@ release when it starts (with a network connection) and can install it for you.
 - An Xbox 360 that runs unsigned code (RGH or JTAG) with a homebrew launcher (Aurora,
   FreeStyle Dash, XeXMenu...).
 - Your own DS games, dumped from your cartridges (`.nds`, or one `.nds` per `.zip`).
-- **No BIOS is needed.** HarissaDS has its own built-in BIOS and starts games directly. If
-  you have dumps of your own console, put them in `HarissaDS\bios\` (`bios9.bin`,
-  `bios7.bin`, `firmware.bin`): with both BIOS files the real BIOS runs. A cartridge dump whose
-  secure area is still encrypted (rare: most dumps are decrypted) needs `bios7.bin` alone.
+- The BIOS dumps of your own DS (recommended, see below).
+
+## BIOS
+
+**Recommended:** put the BIOS dumps of your own DS in `HarissaDS\bios` (`bios9.bin`, `bios7.bin`,
+`firmware.bin`). The real BIOS then starts games just like the console, and every cartridge dump
+works, including those whose secure area is still encrypted.
+
+**Without a BIOS:** HarissaDS can also run games with its built-in BIOS, but only dumps whose
+secure area is **not encrypted** (decrypted dumps). An encrypted dump needs at least `bios7.bin`.
 
 ## Installation
 
@@ -30,7 +36,8 @@ release when it starts (with a network connection) and can install it for you.
 2. Copy the whole `HarissaDS` folder to the console, for example to
    `Hdd:\Emulators\HarissaDS` (with FTP or a USB stick).
 3. Put your games in `HarissaDS\roms`.
-4. Launch `default.xex` from your launcher.
+4. Put the BIOS dumps of your own DS in `HarissaDS\bios` (recommended).
+5. Launch `default.xex` from your launcher.
 
 On the first start, choose your language (English, Arabic, French, German, Italian, Spanish,
 Portuguese or Japanese). The game list then shows your games with their icons, and their box
@@ -89,8 +96,6 @@ without crashing in our tests (an hour of play each is not tested yet: please re
   Spirit Tracks and Pokémon Black 2 / White 2) run below full speed.
 - Wireless play (multiplayer, Download Play) is not emulated: games find no partner.
 - DSi mode and GBA cartridges are not emulated (the GBA slot holds a Rumble Pak).
-- With the built-in BIOS the DS boot screen and firmware menu are not shown (games start
-  directly).
 
 ## Building
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0-dev (not released yet)
+## 0.1.0-dev (2026-12-07)
 
 The first development build.
 
