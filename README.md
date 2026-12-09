@@ -35,7 +35,10 @@ secure area is **not encrypted** (decrypted dumps). An encrypted dump needs at l
 1. Extract the zip. You get a `HarissaDS` folder with `default.xex` and an empty `roms` folder.
 2. Copy the whole `HarissaDS` folder to the console, for example to
    `Hdd:\Emulators\HarissaDS` (with FTP or a USB stick).
-3. Put your games in `HarissaDS\roms`.
+3. Put your games in `HarissaDS\roms`. File names: at most 42 characters (a limit of the Xbox
+   360's file system: a longer name does not copy). A zipped game over 128 MB is unpacked once
+   to `HarissaDS\romcache` on its first start (it needs that much free space); a `.nds` file
+   starts at once.
 4. Put the BIOS dumps of your own DS in `HarissaDS\bios` (recommended).
 5. Launch `default.xex` from your launcher.
 

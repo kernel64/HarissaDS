@@ -4,7 +4,7 @@
 
 struct XbLangEntry { unsigned int hash; const char *en; const char *tr; };
 
-static const XbLangEntry s_lang_fr[287] = {
+static const XbLangEntry s_lang_fr[291] = {
     { 0x006EC050u, "Y:Settings|X:About|BACK:Quit", "Y:Param\303\250tres|X:\303\200 propos|BACK:Quitter" },
     { 0x007C05DCu, "No network: covers not downloaded", "Pas de r\303\251seau : jaquettes non t\303\251l\303\251charg\303\251es" },
     { 0x009AEF79u, "Version %s", "Version %s" },
@@ -128,6 +128,7 @@ static const XbLangEntry s_lang_fr[287] = {
     { 0x6177FA27u, "Auto state", "\303\211tat automatique" },
     { 0x6198DAADu, "Right stick click", "Clic du stick droit" },
     { 0x62AA00F1u, "No cheats for this game.\nPut Action Replay codes in\ngame:\\cheats\\<GAME CODE>.txt", "Aucun code pour ce jeu.\nPlacez les codes Action Replay dans\ngame:\\cheats\\<CODE DU JEU>.txt" },
+    { 0x62D37560u, "Not enough free space on the hard disk to unpack this game (%u MB needed).", "Pas assez d'espace libre sur le disque dur pour d\303\251compresser ce jeu (%u Mo n\303\251cessaires)." },
     { 0x6364A1C7u, "State %s loaded", "\303\211tat %s charg\303\251" },
     { 0x6388809Fu, "%u / %u MB", "%u / %u Mo" },
     { 0x63CCD4AEu, "WAV clip (none found)", "Extrait WAV (aucun trouv\303\251)" },
@@ -152,6 +153,7 @@ static const XbLangEntry s_lang_fr[287] = {
     { 0x74F576AFu, "Volume", "Volume" },
     { 0x76671654u, "%.0f FPS  %.0f %%", "%.0f IPS  %.0f %%" },
     { 0x777FD089u, "D-pad right", "Croix droite" },
+    { 0x77AD6356u, "Preparing the game", "Pr\303\251paration du jeu" },
     { 0x77FD6B87u, "Rewind (BACK + X)", "Retour arri\303\250re (BACK + X)" },
     { 0x7923817Du, "A:Select|B:Back", "A:Choisir|B:Retour" },
     { 0x792FF735u, "save state from a newer (or unknown) version", "\303\251tat d'une version plus r\303\251cente (ou inconnue)" },
@@ -223,6 +225,7 @@ static const XbLangEntry s_lang_fr[287] = {
     { 0xBEF7423Du, "HarissaDS", "HarissaDS" },
     { 0xC2954BC2u, "Back", "Retour" },
     { 0xC40BF6CCu, "A", "A" },
+    { 0xC6436EFCu, "Cannot unpack this game (damaged .zip or hard disk error).", "Impossible de d\303\251compresser ce jeu (.zip endommag\303\251 ou erreur du disque dur)." },
     { 0xC70BFB85u, "B", "B" },
     { 0xC7B3D356u, "Quit", "Quitter" },
     { 0xC7F41969u, "Microphone", "Microphone" },
@@ -263,6 +266,7 @@ static const XbLangEntry s_lang_fr[287] = {
     { 0xE452F02Fu, "Sharp smooth", "Net et liss\303\251" },
     { 0xE6C86E01u, "Paused (frame advance)", "En pause (image par image)" },
     { 0xE6D1E3EEu, "Spain", "Espagne" },
+    { 0xE755F891u, "A zipped game over 128 MB is unpacked to the hard disk once (game:\\romcache\\).", "Un jeu zipp\303\251 de plus de 128 Mo est d\303\251compress\303\251 une seule fois sur le disque dur (game:\\romcache\\)." },
     { 0xE94760FEu, "Lid closed", "Couvercle ferm\303\251" },
     { 0xEA76183Bu, "Sleep mode (lid closed)", "Mode veille (couvercle ferm\303\251)" },
     { 0xEAED24EBu, "Audio interpolation", "Interpolation audio" },
@@ -294,7 +298,7 @@ static const XbLangEntry s_lang_fr[287] = {
     { 0xFFDCCE4Au, "This ROM's secure area is encrypted: copy bios7.bin to game:\\bios\\ or use a decrypted dump", "La zone s\303\251curis\303\251e de cette ROM est chiffr\303\251e : copiez bios7.bin dans game:\\bios\\ ou utilisez une copie d\303\251chiffr\303\251e" },
 };
 
-static const XbLangEntry s_lang_de[287] = {
+static const XbLangEntry s_lang_de[291] = {
     { 0x006EC050u, "Y:Settings|X:About|BACK:Quit", "Y:Einstellungen|X:Info|BACK:Beenden" },
     { 0x007C05DCu, "No network: covers not downloaded", "Kein Netzwerk: Cover nicht heruntergeladen" },
     { 0x009AEF79u, "Version %s", "Version %s" },
@@ -418,6 +422,7 @@ static const XbLangEntry s_lang_de[287] = {
     { 0x6177FA27u, "Auto state", "Automatischer Stand" },
     { 0x6198DAADu, "Right stick click", "Rechter Stick gedr\303\274ckt" },
     { 0x62AA00F1u, "No cheats for this game.\nPut Action Replay codes in\ngame:\\cheats\\<GAME CODE>.txt", "Keine Cheats f\303\274r dieses Spiel.\nAction-Replay-Codes ablegen in\ngame:\\cheats\\<SPIELCODE>.txt" },
+    { 0x62D37560u, "Not enough free space on the hard disk to unpack this game (%u MB needed).", "Nicht genug freier Speicher auf der Festplatte, um dieses Spiel zu entpacken (%u MB ben\303\266tigt)." },
     { 0x6364A1C7u, "State %s loaded", "Stand %s geladen" },
     { 0x6388809Fu, "%u / %u MB", "%u / %u MB" },
     { 0x63CCD4AEu, "WAV clip (none found)", "WAV-Clip (keiner gefunden)" },
@@ -442,6 +447,7 @@ static const XbLangEntry s_lang_de[287] = {
     { 0x74F576AFu, "Volume", "Lautst\303\244rke" },
     { 0x76671654u, "%.0f FPS  %.0f %%", "%.0f FPS  %.0f %%" },
     { 0x777FD089u, "D-pad right", "Steuerkreuz rechts" },
+    { 0x77AD6356u, "Preparing the game", "Spiel wird vorbereitet" },
     { 0x77FD6B87u, "Rewind (BACK + X)", "Zur\303\274ckspulen (BACK + X)" },
     { 0x7923817Du, "A:Select|B:Back", "A:Ausw\303\244hlen|B:Zur\303\274ck" },
     { 0x792FF735u, "save state from a newer (or unknown) version", "Speicherstand einer neueren (oder unbekannten) Version" },
@@ -513,6 +519,7 @@ static const XbLangEntry s_lang_de[287] = {
     { 0xBEF7423Du, "HarissaDS", "HarissaDS" },
     { 0xC2954BC2u, "Back", "Zur\303\274ck" },
     { 0xC40BF6CCu, "A", "A" },
+    { 0xC6436EFCu, "Cannot unpack this game (damaged .zip or hard disk error).", "Dieses Spiel kann nicht entpackt werden (besch\303\244digte .zip oder Festplattenfehler)." },
     { 0xC70BFB85u, "B", "B" },
     { 0xC7B3D356u, "Quit", "Beenden" },
     { 0xC7F41969u, "Microphone", "Mikrofon" },
@@ -553,6 +560,7 @@ static const XbLangEntry s_lang_de[287] = {
     { 0xE452F02Fu, "Sharp smooth", "Scharf und weich" },
     { 0xE6C86E01u, "Paused (frame advance)", "Pausiert (Einzelbild)" },
     { 0xE6D1E3EEu, "Spain", "Spanien" },
+    { 0xE755F891u, "A zipped game over 128 MB is unpacked to the hard disk once (game:\\romcache\\).", "Ein gepacktes Spiel \303\274ber 128 MB wird einmalig auf die Festplatte entpackt (game:\\romcache\\)." },
     { 0xE94760FEu, "Lid closed", "Deckel zu" },
     { 0xEA76183Bu, "Sleep mode (lid closed)", "Standby (Deckel zu)" },
     { 0xEAED24EBu, "Audio interpolation", "Audio-Interpolation" },
@@ -584,7 +592,7 @@ static const XbLangEntry s_lang_de[287] = {
     { 0xFFDCCE4Au, "This ROM's secure area is encrypted: copy bios7.bin to game:\\bios\\ or use a decrypted dump", "Der sichere Bereich dieses ROMs ist verschl\303\274sselt: bios7.bin nach game:\\bios\\ kopieren oder einen entschl\303\274sselten Dump verwenden" },
 };
 
-static const XbLangEntry s_lang_it[287] = {
+static const XbLangEntry s_lang_it[291] = {
     { 0x006EC050u, "Y:Settings|X:About|BACK:Quit", "Y:Impostazioni|X:Informazioni|BACK:Esci" },
     { 0x007C05DCu, "No network: covers not downloaded", "Nessuna rete: copertine non scaricate" },
     { 0x009AEF79u, "Version %s", "Versione %s" },
@@ -708,6 +716,7 @@ static const XbLangEntry s_lang_it[287] = {
     { 0x6177FA27u, "Auto state", "Stato automatico" },
     { 0x6198DAADu, "Right stick click", "Clic levetta destra" },
     { 0x62AA00F1u, "No cheats for this game.\nPut Action Replay codes in\ngame:\\cheats\\<GAME CODE>.txt", "Nessun trucco per questo gioco.\nMetti i codici Action Replay in\ngame:\\cheats\\<CODICE GIOCO>.txt" },
+    { 0x62D37560u, "Not enough free space on the hard disk to unpack this game (%u MB needed).", "Spazio libero insufficiente sul disco rigido per estrarre questo gioco (servono %u MB)." },
     { 0x6364A1C7u, "State %s loaded", "Stato %s caricato" },
     { 0x6388809Fu, "%u / %u MB", "%u / %u MB" },
     { 0x63CCD4AEu, "WAV clip (none found)", "Clip WAV (nessuno trovato)" },
@@ -732,6 +741,7 @@ static const XbLangEntry s_lang_it[287] = {
     { 0x74F576AFu, "Volume", "Volume" },
     { 0x76671654u, "%.0f FPS  %.0f %%", "%.0f FPS  %.0f %%" },
     { 0x777FD089u, "D-pad right", "Croce destra" },
+    { 0x77AD6356u, "Preparing the game", "Preparazione del gioco" },
     { 0x77FD6B87u, "Rewind (BACK + X)", "Riavvolgi (BACK + X)" },
     { 0x7923817Du, "A:Select|B:Back", "A:Seleziona|B:Indietro" },
     { 0x792FF735u, "save state from a newer (or unknown) version", "stato di una versione pi\303\271 recente (o sconosciuta)" },
@@ -803,6 +813,7 @@ static const XbLangEntry s_lang_it[287] = {
     { 0xBEF7423Du, "HarissaDS", "HarissaDS" },
     { 0xC2954BC2u, "Back", "Indietro" },
     { 0xC40BF6CCu, "A", "A" },
+    { 0xC6436EFCu, "Cannot unpack this game (damaged .zip or hard disk error).", "Impossibile estrarre questo gioco (.zip danneggiato o errore del disco rigido)." },
     { 0xC70BFB85u, "B", "B" },
     { 0xC7B3D356u, "Quit", "Esci" },
     { 0xC7F41969u, "Microphone", "Microfono" },
@@ -843,6 +854,7 @@ static const XbLangEntry s_lang_it[287] = {
     { 0xE452F02Fu, "Sharp smooth", "Nitido e morbido" },
     { 0xE6C86E01u, "Paused (frame advance)", "In pausa (fotogramma per fotogramma)" },
     { 0xE6D1E3EEu, "Spain", "Spagna" },
+    { 0xE755F891u, "A zipped game over 128 MB is unpacked to the hard disk once (game:\\romcache\\).", "Un gioco compresso oltre 128 MB viene estratto una sola volta sul disco rigido (game:\\romcache\\)." },
     { 0xE94760FEu, "Lid closed", "Coperchio chiuso" },
     { 0xEA76183Bu, "Sleep mode (lid closed)", "Modalit\303\240 riposo (coperchio chiuso)" },
     { 0xEAED24EBu, "Audio interpolation", "Interpolazione audio" },
@@ -874,7 +886,7 @@ static const XbLangEntry s_lang_it[287] = {
     { 0xFFDCCE4Au, "This ROM's secure area is encrypted: copy bios7.bin to game:\\bios\\ or use a decrypted dump", "L'area sicura di questa ROM \303\250 cifrata: copia bios7.bin in game:\\bios\\ o usa un dump decifrato" },
 };
 
-static const XbLangEntry s_lang_es[287] = {
+static const XbLangEntry s_lang_es[291] = {
     { 0x006EC050u, "Y:Settings|X:About|BACK:Quit", "Y:Ajustes|X:Acerca de|BACK:Salir" },
     { 0x007C05DCu, "No network: covers not downloaded", "Sin red: car\303\241tulas no descargadas" },
     { 0x009AEF79u, "Version %s", "Versi\303\263n %s" },
@@ -998,6 +1010,7 @@ static const XbLangEntry s_lang_es[287] = {
     { 0x6177FA27u, "Auto state", "Estado autom\303\241tico" },
     { 0x6198DAADu, "Right stick click", "Clic del stick derecho" },
     { 0x62AA00F1u, "No cheats for this game.\nPut Action Replay codes in\ngame:\\cheats\\<GAME CODE>.txt", "No hay trucos para este juego.\nPon los c\303\263digos Action Replay en\ngame:\\cheats\\<C\303\223DIGO DEL JUEGO>.txt" },
+    { 0x62D37560u, "Not enough free space on the hard disk to unpack this game (%u MB needed).", "No hay espacio libre suficiente en el disco duro para descomprimir este juego (se necesitan %u MB)." },
     { 0x6364A1C7u, "State %s loaded", "Estado %s cargado" },
     { 0x6388809Fu, "%u / %u MB", "%u / %u MB" },
     { 0x63CCD4AEu, "WAV clip (none found)", "Clip WAV (ninguno encontrado)" },
@@ -1022,6 +1035,7 @@ static const XbLangEntry s_lang_es[287] = {
     { 0x74F576AFu, "Volume", "Volumen" },
     { 0x76671654u, "%.0f FPS  %.0f %%", "%.0f FPS  %.0f %%" },
     { 0x777FD089u, "D-pad right", "Cruceta derecha" },
+    { 0x77AD6356u, "Preparing the game", "Preparando el juego" },
     { 0x77FD6B87u, "Rewind (BACK + X)", "Rebobinar (BACK + X)" },
     { 0x7923817Du, "A:Select|B:Back", "A:Elegir|B:Volver" },
     { 0x792FF735u, "save state from a newer (or unknown) version", "estado de una versi\303\263n m\303\241s reciente (o desconocida)" },
@@ -1093,6 +1107,7 @@ static const XbLangEntry s_lang_es[287] = {
     { 0xBEF7423Du, "HarissaDS", "HarissaDS" },
     { 0xC2954BC2u, "Back", "Volver" },
     { 0xC40BF6CCu, "A", "A" },
+    { 0xC6436EFCu, "Cannot unpack this game (damaged .zip or hard disk error).", "No se puede descomprimir este juego (.zip da\303\261ado o error del disco duro)." },
     { 0xC70BFB85u, "B", "B" },
     { 0xC7B3D356u, "Quit", "Salir" },
     { 0xC7F41969u, "Microphone", "Micr\303\263fono" },
@@ -1133,6 +1148,7 @@ static const XbLangEntry s_lang_es[287] = {
     { 0xE452F02Fu, "Sharp smooth", "N\303\255tido y suave" },
     { 0xE6C86E01u, "Paused (frame advance)", "En pausa (fotograma a fotograma)" },
     { 0xE6D1E3EEu, "Spain", "Espa\303\261a" },
+    { 0xE755F891u, "A zipped game over 128 MB is unpacked to the hard disk once (game:\\romcache\\).", "Un juego comprimido de m\303\241s de 128 MB se descomprime una sola vez en el disco duro (game:\\romcache\\)." },
     { 0xE94760FEu, "Lid closed", "Tapa cerrada" },
     { 0xEA76183Bu, "Sleep mode (lid closed)", "Modo reposo (tapa cerrada)" },
     { 0xEAED24EBu, "Audio interpolation", "Interpolaci\303\263n de audio" },
@@ -1164,7 +1180,7 @@ static const XbLangEntry s_lang_es[287] = {
     { 0xFFDCCE4Au, "This ROM's secure area is encrypted: copy bios7.bin to game:\\bios\\ or use a decrypted dump", "El \303\241rea segura de esta ROM est\303\241 cifrada: copia bios7.bin en game:\\bios\\ o usa un volcado descifrado" },
 };
 
-static const XbLangEntry s_lang_pt[287] = {
+static const XbLangEntry s_lang_pt[291] = {
     { 0x006EC050u, "Y:Settings|X:About|BACK:Quit", "Y:Defini\303\247\303\265es|X:Sobre|BACK:Sair" },
     { 0x007C05DCu, "No network: covers not downloaded", "Sem rede: capas n\303\243o transferidas" },
     { 0x009AEF79u, "Version %s", "Vers\303\243o %s" },
@@ -1288,6 +1304,7 @@ static const XbLangEntry s_lang_pt[287] = {
     { 0x6177FA27u, "Auto state", "Estado autom\303\241tico" },
     { 0x6198DAADu, "Right stick click", "Clique do anal\303\263gico direito" },
     { 0x62AA00F1u, "No cheats for this game.\nPut Action Replay codes in\ngame:\\cheats\\<GAME CODE>.txt", "Sem truques para este jogo.\nColoque os c\303\263digos Action Replay em\ngame:\\cheats\\<C\303\223DIGO DO JOGO>.txt" },
+    { 0x62D37560u, "Not enough free space on the hard disk to unpack this game (%u MB needed).", "N\303\243o h\303\241 espa\303\247o livre suficiente no disco r\303\255gido para descompactar este jogo (s\303\243o necess\303\241rios %u MB)." },
     { 0x6364A1C7u, "State %s loaded", "Estado %s carregado" },
     { 0x6388809Fu, "%u / %u MB", "%u / %u MB" },
     { 0x63CCD4AEu, "WAV clip (none found)", "Clipe WAV (nenhum encontrado)" },
@@ -1312,6 +1329,7 @@ static const XbLangEntry s_lang_pt[287] = {
     { 0x74F576AFu, "Volume", "Volume" },
     { 0x76671654u, "%.0f FPS  %.0f %%", "%.0f FPS  %.0f %%" },
     { 0x777FD089u, "D-pad right", "Direcional direita" },
+    { 0x77AD6356u, "Preparing the game", "Preparando o jogo" },
     { 0x77FD6B87u, "Rewind (BACK + X)", "Rebobinar (BACK + X)" },
     { 0x7923817Du, "A:Select|B:Back", "A:Escolher|B:Voltar" },
     { 0x792FF735u, "save state from a newer (or unknown) version", "estado de uma vers\303\243o mais recente (ou desconhecida)" },
@@ -1383,6 +1401,7 @@ static const XbLangEntry s_lang_pt[287] = {
     { 0xBEF7423Du, "HarissaDS", "HarissaDS" },
     { 0xC2954BC2u, "Back", "Voltar" },
     { 0xC40BF6CCu, "A", "A" },
+    { 0xC6436EFCu, "Cannot unpack this game (damaged .zip or hard disk error).", "N\303\243o \303\251 poss\303\255vel descompactar este jogo (.zip danificado ou erro do disco r\303\255gido)." },
     { 0xC70BFB85u, "B", "B" },
     { 0xC7B3D356u, "Quit", "Sair" },
     { 0xC7F41969u, "Microphone", "Microfone" },
@@ -1423,6 +1442,7 @@ static const XbLangEntry s_lang_pt[287] = {
     { 0xE452F02Fu, "Sharp smooth", "N\303\255tido e suave" },
     { 0xE6C86E01u, "Paused (frame advance)", "Em pausa (fotograma a fotograma)" },
     { 0xE6D1E3EEu, "Spain", "Espanha" },
+    { 0xE755F891u, "A zipped game over 128 MB is unpacked to the hard disk once (game:\\romcache\\).", "Um jogo compactado com mais de 128 MB \303\251 descompactado uma \303\272nica vez no disco r\303\255gido (game:\\romcache\\)." },
     { 0xE94760FEu, "Lid closed", "Tampa fechada" },
     { 0xEA76183Bu, "Sleep mode (lid closed)", "Modo de suspens\303\243o (tampa fechada)" },
     { 0xEAED24EBu, "Audio interpolation", "Interpola\303\247\303\243o de \303\241udio" },
@@ -1454,7 +1474,7 @@ static const XbLangEntry s_lang_pt[287] = {
     { 0xFFDCCE4Au, "This ROM's secure area is encrypted: copy bios7.bin to game:\\bios\\ or use a decrypted dump", "A \303\241rea segura desta ROM est\303\241 cifrada: copie bios7.bin para game:\\bios\\ ou use uma c\303\263pia decifrada" },
 };
 
-static const XbLangEntry s_lang_ar[287] = {
+static const XbLangEntry s_lang_ar[291] = {
     { 0x006EC050u, "Y:Settings|X:About|BACK:Quit", "Y:\357\272\215\357\273\271\357\273\213\357\272\252\357\272\215\357\272\251\357\272\215\357\272\225|X:\357\272\243\357\273\256\357\273\235|BACK:\357\272\247\357\272\256\357\273\255\357\272\235" },
     { 0x007C05DCu, "No network: covers not downloaded", "\357\273\273 \357\272\227\357\273\256\357\272\237\357\272\252 \357\272\267\357\272\222\357\273\234\357\272\224: \357\273\237\357\273\242 \357\272\227\357\273\250\357\272\260\357\273\235 \357\272\215\357\273\267\357\273\217\357\273\240\357\273\224\357\272\224" },
     { 0x009AEF79u, "Version %s", "\357\272\215\357\273\271\357\272\273\357\272\252\357\272\215\357\272\255 %s" },
@@ -1578,6 +1598,7 @@ static const XbLangEntry s_lang_ar[287] = {
     { 0x6177FA27u, "Auto state", "\357\272\215\357\273\237\357\272\244\357\272\216\357\273\237\357\272\224 \357\272\215\357\273\237\357\272\230\357\273\240\357\273\230\357\272\216\357\272\213\357\273\264\357\272\224" },
     { 0x6198DAADu, "Right stick click", "\357\272\215\357\273\237\357\273\200\357\273\220\357\273\202 \357\273\213\357\273\240\357\273\260 \357\272\215\357\273\237\357\273\214\357\272\274\357\272\216 \357\272\215\357\273\237\357\273\264\357\273\244\357\273\250\357\273\260" },
     { 0x62AA00F1u, "No cheats for this game.\nPut Action Replay codes in\ngame:\\cheats\\<GAME CODE>.txt", "\357\273\273 \357\272\227\357\273\256\357\272\237\357\272\252 \357\272\255\357\273\243\357\273\256\357\272\257 \357\273\217\357\272\266 \357\273\237\357\273\254\357\272\254\357\273\251 \357\272\215\357\273\237\357\273\240\357\273\214\357\272\222\357\272\224.\n\357\272\277\357\273\212 \357\272\255\357\273\243\357\273\256\357\272\257 Action Replay \357\273\223\357\273\262\ngame:\\cheats\\<\357\272\255\357\273\243\357\272\260 \357\272\215\357\273\237\357\273\240\357\273\214\357\272\222\357\272\224>.txt" },
+    { 0x62D37560u, "Not enough free space on the hard disk to unpack this game (%u MB needed).", "\357\273\273 \357\272\227\357\273\256\357\272\237\357\272\252 \357\273\243\357\272\264\357\272\216\357\272\243\357\272\224 \357\272\243\357\272\256\357\272\223 \357\273\233\357\272\216\357\273\223\357\273\264\357\272\224 \357\273\213\357\273\240\357\273\260 \357\272\215\357\273\237\357\273\230\357\272\256\357\272\271 \357\272\215\357\273\237\357\272\274\357\273\240\357\272\220 \357\273\237\357\273\224\357\273\232 \357\273\253\357\272\254\357\273\251 \357\272\215\357\273\237\357\273\240\357\273\214\357\272\222\357\272\224 (\357\272\215\357\273\237\357\273\244\357\273\204\357\273\240\357\273\256\357\272\217 %u \357\273\243\357\273\264\357\273\220\357\272\216\357\272\221\357\272\216\357\273\263\357\272\226)." },
     { 0x6364A1C7u, "State %s loaded", "\357\272\243\357\273\244\357\273\240\357\272\226 \357\272\215\357\273\237\357\272\244\357\272\216\357\273\237\357\272\224 %s" },
     { 0x6388809Fu, "%u / %u MB", "%u / %u \357\273\241.\357\272\217" },
     { 0x63CCD4AEu, "WAV clip (none found)", "\357\273\243\357\273\230\357\273\204\357\273\212 WAV (\357\273\237\357\273\242 \357\273\263\357\273\214\357\272\234\357\272\256 \357\273\213\357\273\240\357\273\260 \357\272\203\357\273\261 \357\273\243\357\273\230\357\273\204\357\273\212)" },
@@ -1602,6 +1623,7 @@ static const XbLangEntry s_lang_ar[287] = {
     { 0x74F576AFu, "Volume", "\357\273\243\357\272\264\357\272\230\357\273\256\357\273\257 \357\272\215\357\273\237\357\272\274\357\273\256\357\272\225" },
     { 0x76671654u, "%.0f FPS  %.0f %%", "%.0f \357\272\207\357\273\203\357\272\216\357\272\255/\357\272\231  %.0f %%" },
     { 0x777FD089u, "D-pad right", "\357\272\215\357\273\267\357\272\263\357\273\254\357\273\242 \357\273\263\357\273\244\357\273\264\357\273\246" },
+    { 0x77AD6356u, "Preparing the game", "\357\272\237\357\272\216\357\272\255 \357\272\227\357\272\240\357\273\254\357\273\264\357\272\260 \357\272\215\357\273\237\357\273\240\357\273\214\357\272\222\357\272\224" },
     { 0x77FD6B87u, "Rewind (BACK + X)", "\357\272\215\357\273\271\357\272\255\357\272\237\357\272\216\357\273\211 (BACK + X)" },
     { 0x7923817Du, "A:Select|B:Back", "A:\357\272\215\357\272\247\357\272\230\357\273\264\357\272\216\357\272\255|B:\357\272\255\357\272\237\357\273\256\357\273\211" },
     { 0x792FF735u, "save state from a newer (or unknown) version", "\357\272\243\357\272\216\357\273\237\357\272\224 \357\273\243\357\273\246 \357\272\207\357\272\273\357\272\252\357\272\215\357\272\255 \357\272\203\357\272\243\357\272\252\357\272\231 (\357\272\203\357\273\255 \357\273\217\357\273\264\357\272\256 \357\273\243\357\273\214\357\272\256\357\273\255\357\273\221)" },
@@ -1673,6 +1695,7 @@ static const XbLangEntry s_lang_ar[287] = {
     { 0xBEF7423Du, "HarissaDS", "HarissaDS" },
     { 0xC2954BC2u, "Back", "\357\272\255\357\272\237\357\273\256\357\273\211" },
     { 0xC40BF6CCu, "A", "A" },
+    { 0xC6436EFCu, "Cannot unpack this game (damaged .zip or hard disk error).", "\357\272\227\357\273\214\357\272\254\357\272\255 \357\273\223\357\273\232 \357\273\253\357\272\254\357\273\251 \357\272\215\357\273\237\357\273\240\357\273\214\357\272\222\357\272\224 (\357\273\243\357\273\240\357\273\222 .zip \357\272\227\357\272\216\357\273\237\357\273\222 \357\272\203\357\273\255 \357\272\247\357\273\204\357\272\204 \357\273\223\357\273\262 \357\272\215\357\273\237\357\273\230\357\272\256\357\272\271 \357\272\215\357\273\237\357\272\274\357\273\240\357\272\220)." },
     { 0xC70BFB85u, "B", "B" },
     { 0xC7B3D356u, "Quit", "\357\272\247\357\272\256\357\273\255\357\272\235" },
     { 0xC7F41969u, "Microphone", "\357\272\215\357\273\237\357\273\244\357\273\264\357\273\234\357\272\256\357\273\255\357\273\223\357\273\256\357\273\245" },
@@ -1713,6 +1736,7 @@ static const XbLangEntry s_lang_ar[287] = {
     { 0xE452F02Fu, "Sharp smooth", "\357\272\243\357\272\216\357\272\251 \357\273\255\357\273\247\357\272\216\357\273\213\357\273\242" },
     { 0xE6C86E01u, "Paused (frame advance)", "\357\273\243\357\272\230\357\273\256\357\273\227\357\273\222 \357\273\243\357\272\206\357\273\227\357\272\230\357\272\216 (\357\272\207\357\273\203\357\272\216\357\272\255 \357\272\221\357\272\210\357\273\203\357\272\216\357\272\255)" },
     { 0xE6D1E3EEu, "Spain", "\357\272\207\357\272\263\357\272\222\357\272\216\357\273\247\357\273\264\357\272\216" },
+    { 0xE755F891u, "A zipped game over 128 MB is unpacked to the hard disk once (game:\\romcache\\).", "\357\272\227\357\273\224\357\273\232 \357\272\215\357\273\237\357\273\240\357\273\214\357\272\222\357\272\224 \357\272\215\357\273\237\357\273\244\357\273\200\357\273\220\357\273\256\357\273\203\357\272\224 \357\272\215\357\273\237\357\272\230\357\273\262 \357\273\263\357\272\230\357\272\240\357\272\216\357\273\255\357\272\257 \357\272\243\357\272\240\357\273\244\357\273\254\357\272\216 128 \357\273\243\357\273\264\357\273\220\357\272\216\357\272\221\357\272\216\357\273\263\357\272\226 \357\273\213\357\273\240\357\273\260 \357\272\215\357\273\237\357\273\230\357\272\256\357\272\271 \357\272\215\357\273\237\357\272\274\357\273\240\357\272\220 \357\273\243\357\272\256\357\272\223 \357\273\255\357\272\215\357\272\243\357\272\252\357\272\223 \357\273\223\357\273\230\357\273\202 (game:\\romcache\\)." },
     { 0xE94760FEu, "Lid closed", "\357\272\215\357\273\237\357\273\220\357\273\204\357\272\216\357\272\200 \357\273\243\357\273\220\357\273\240\357\273\226" },
     { 0xEA76183Bu, "Sleep mode (lid closed)", "\357\273\255\357\272\277\357\273\212 \357\272\215\357\273\237\357\272\264\357\273\234\357\273\256\357\273\245 (\357\272\215\357\273\237\357\273\220\357\273\204\357\272\216\357\272\200 \357\273\243\357\273\220\357\273\240\357\273\226)" },
     { 0xEAED24EBu, "Audio interpolation", "\357\272\215\357\272\263\357\272\230\357\273\264\357\273\224\357\272\216\357\272\200 \357\272\215\357\273\237\357\272\274\357\273\256\357\272\225" },
@@ -1744,7 +1768,7 @@ static const XbLangEntry s_lang_ar[287] = {
     { 0xFFDCCE4Au, "This ROM's secure area is encrypted: copy bios7.bin to game:\\bios\\ or use a decrypted dump", "\357\272\215\357\273\237\357\273\244\357\273\250\357\273\204\357\273\230\357\272\224 \357\272\215\357\273\265\357\273\243\357\273\250\357\272\224 \357\273\223\357\273\262 \357\273\243\357\273\240\357\273\222 ROM \357\273\253\357\272\254\357\272\215 \357\273\243\357\272\270\357\273\224\357\272\256\357\272\223: \357\272\215\357\273\247\357\272\264\357\272\246 bios7.bin \357\272\207\357\273\237\357\273\260 game:\\bios\\ \357\272\203\357\273\255 \357\272\215\357\272\263\357\272\230\357\272\250\357\272\252\357\273\241 \357\273\247\357\272\264\357\272\250\357\272\224 \357\273\217\357\273\264\357\272\256 \357\273\243\357\272\270\357\273\224\357\272\256\357\272\223" },
 };
 
-static const XbLangEntry s_lang_ja[287] = {
+static const XbLangEntry s_lang_ja[291] = {
     { 0x006EC050u, "Y:Settings|X:About|BACK:Quit", "Y:\350\250\255\345\256\232|X:\346\203\205\345\240\261|BACK:\347\265\202\344\272\206" },
     { 0x007C05DCu, "No network: covers not downloaded", "\343\203\215\343\203\203\343\203\210\343\203\257\343\203\274\343\202\257\343\201\214\343\201\202\343\202\212\343\201\276\343\201\233\343\202\223\357\274\232\343\203\221\343\203\203\343\202\261\343\203\274\343\202\270\347\224\273\345\203\217\343\202\222\343\203\200\343\202\246\343\203\263\343\203\255\343\203\274\343\203\211\343\201\247\343\201\215\343\201\276\343\201\233\343\202\223" },
     { 0x009AEF79u, "Version %s", "\343\203\220\343\203\274\343\202\270\343\203\247\343\203\263 %s" },
@@ -1868,6 +1892,7 @@ static const XbLangEntry s_lang_ja[287] = {
     { 0x6177FA27u, "Auto state", "\350\207\252\345\213\225\343\202\271\343\203\206\343\203\274\343\203\210" },
     { 0x6198DAADu, "Right stick click", "\345\217\263\343\202\271\343\203\206\343\202\243\343\203\203\343\202\257\346\212\274\343\201\227\350\276\274\343\201\277" },
     { 0x62AA00F1u, "No cheats for this game.\nPut Action Replay codes in\ngame:\\cheats\\<GAME CODE>.txt", "\343\201\223\343\201\256\343\202\262\343\203\274\343\203\240\343\201\256\343\203\201\343\203\274\343\203\210\343\201\257\343\201\202\343\202\212\343\201\276\343\201\233\343\202\223\343\200\202\nAction Replay \343\201\256\343\202\263\343\203\274\343\203\211\343\202\222\ngame:\\cheats\\<\343\202\262\343\203\274\343\203\240\343\202\263\343\203\274\343\203\211>.txt \343\201\253\347\275\256\343\201\204\343\201\246\343\201\217\343\201\240\343\201\225\343\201\204" },
+    { 0x62D37560u, "Not enough free space on the hard disk to unpack this game (%u MB needed).", "\343\201\223\343\201\256\343\202\262\343\203\274\343\203\240\343\202\222\345\261\225\351\226\213\343\201\231\343\202\213\343\201\237\343\202\201\343\201\256\347\251\272\343\201\215\345\256\271\351\207\217\343\201\214\343\203\217\343\203\274\343\203\211\343\203\207\343\202\243\343\202\271\343\202\257\343\201\253\350\266\263\343\202\212\343\201\276\343\201\233\343\202\223 (%u MB\345\277\205\350\246\201)\343\200\202" },
     { 0x6364A1C7u, "State %s loaded", "\343\202\271\343\203\206\343\203\274\343\203\210 %s \343\202\222\350\252\255\343\201\277\350\276\274\343\201\277\343\201\276\343\201\227\343\201\237" },
     { 0x6388809Fu, "%u / %u MB", "%u / %u MB" },
     { 0x63CCD4AEu, "WAV clip (none found)", "WAV\343\202\257\343\203\252\343\203\203\343\203\227\357\274\210\350\246\213\343\201\244\343\201\213\343\202\212\343\201\276\343\201\233\343\202\223\357\274\211" },
@@ -1892,6 +1917,7 @@ static const XbLangEntry s_lang_ja[287] = {
     { 0x74F576AFu, "Volume", "\351\237\263\351\207\217" },
     { 0x76671654u, "%.0f FPS  %.0f %%", "%.0f FPS  %.0f %%" },
     { 0x777FD089u, "D-pad right", "\345\215\201\345\255\227\343\202\255\343\203\274\345\217\263" },
+    { 0x77AD6356u, "Preparing the game", "\343\202\262\343\203\274\343\203\240\343\202\222\346\272\226\345\202\231\343\201\227\343\201\246\343\201\204\343\201\276\343\201\231" },
     { 0x77FD6B87u, "Rewind (BACK + X)", "\345\267\273\343\201\215\346\210\273\343\201\227\357\274\210BACK + X\357\274\211" },
     { 0x7923817Du, "A:Select|B:Back", "A:\346\261\272\345\256\232|B:\346\210\273\343\202\213" },
     { 0x792FF735u, "save state from a newer (or unknown) version", "\346\226\260\343\201\227\343\201\204\357\274\210\343\201\276\343\201\237\343\201\257\344\270\215\346\230\216\343\201\252\357\274\211\343\203\220\343\203\274\343\202\270\343\203\247\343\203\263\343\201\256\343\202\271\343\203\206\343\203\274\343\203\210\343\201\247\343\201\231" },
@@ -1963,6 +1989,7 @@ static const XbLangEntry s_lang_ja[287] = {
     { 0xBEF7423Du, "HarissaDS", "HarissaDS" },
     { 0xC2954BC2u, "Back", "\346\210\273\343\202\213" },
     { 0xC40BF6CCu, "A", "A" },
+    { 0xC6436EFCu, "Cannot unpack this game (damaged .zip or hard disk error).", "\343\201\223\343\201\256\343\202\262\343\203\274\343\203\240\343\202\222\345\261\225\351\226\213\343\201\247\343\201\215\343\201\276\343\201\233\343\202\223 (.zip\343\201\256\347\240\264\346\220\215\343\201\276\343\201\237\343\201\257\343\203\217\343\203\274\343\203\211\343\203\207\343\202\243\343\202\271\343\202\257\343\201\256\343\202\250\343\203\251\343\203\274)\343\200\202" },
     { 0xC70BFB85u, "B", "B" },
     { 0xC7B3D356u, "Quit", "\347\265\202\344\272\206" },
     { 0xC7F41969u, "Microphone", "\343\203\236\343\202\244\343\202\257" },
@@ -2003,6 +2030,7 @@ static const XbLangEntry s_lang_ja[287] = {
     { 0xE452F02Fu, "Sharp smooth", "\343\201\217\343\201\243\343\201\215\343\202\212\357\274\213\343\201\252\343\202\201\343\202\211\343\201\213" },
     { 0xE6C86E01u, "Paused (frame advance)", "\344\270\200\346\231\202\345\201\234\346\255\242\344\270\255\357\274\210\343\202\263\343\203\236\351\200\201\343\202\212\357\274\211" },
     { 0xE6D1E3EEu, "Spain", "\343\202\271\343\203\232\343\202\244\343\203\263" },
+    { 0xE755F891u, "A zipped game over 128 MB is unpacked to the hard disk once (game:\\romcache\\).", "128 MB\343\202\222\350\266\205\343\201\210\343\202\213ZIP\343\201\256\343\202\262\343\203\274\343\203\240\343\201\257\343\200\201\343\203\217\343\203\274\343\203\211\343\203\207\343\202\243\343\202\271\343\202\257\343\201\253\344\270\200\345\272\246\343\201\240\343\201\221\345\261\225\351\226\213\343\201\225\343\202\214\343\201\276\343\201\231 (game:\\romcache\\)\343\200\202" },
     { 0xE94760FEu, "Lid closed", "\343\201\265\343\201\237\343\202\222\351\226\211\343\201\230\343\201\246\343\201\204\343\201\276\343\201\231" },
     { 0xEA76183Bu, "Sleep mode (lid closed)", "\343\202\271\343\203\252\343\203\274\343\203\227\343\203\242\343\203\274\343\203\211\357\274\210\343\201\265\343\201\237\343\202\222\351\226\211\343\201\230\343\201\246\343\201\204\343\201\276\343\201\231\357\274\211" },
     { 0xEAED24EBu, "Audio interpolation", "\351\237\263\345\243\260\350\243\234\351\226\223" },
@@ -2035,6 +2063,6 @@ static const XbLangEntry s_lang_ja[287] = {
 };
 
 static const XbLangEntry *const s_langTable[8] = { 0, s_lang_fr, s_lang_de, s_lang_it, s_lang_es, s_lang_pt, s_lang_ar, s_lang_ja };
-static const int s_langCount[8] = { 0, 287, 287, 287, 287, 287, 287, 287 };
+static const int s_langCount[8] = { 0, 291, 291, 291, 291, 291, 291, 291 };
 
 #endif

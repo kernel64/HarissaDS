@@ -21,6 +21,7 @@
 spa.bin
 Debug/
 Release/
+Package/
 build/
 build-*/
 out/

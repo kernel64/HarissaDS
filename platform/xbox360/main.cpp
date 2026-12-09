@@ -95,7 +95,9 @@
 #include "../../core/common/hds_thread.h"
 #include "../../core/ds/hds_jit_lockstep.h"
 #include "../../core/file/hds_zip.h"
+#ifdef HDS_TEST_BUILD
 #include "../../tests/unit/unit_tests.h"
+#endif
 #include "../../core/jit/hds_jit.h"
 #include "../../core/common/hds_mem.h"
 #include "xb_audio.h"
@@ -206,34 +208,81 @@ static int has_ext(const char *name, const char *ext)
     return n > e && !_stricmp(name + n - e, ext);
 }
 
+// A .zip read from its file as the inflater asks: never whole in memory (zipped DS ROMs reach
+// 512 MB inflated, ~150 MB packed: both together do not fit next to the emulator).
+static u32 zip_file_read(void *user, u32 offset, void *buf, u32 len)
+{
+    FILE *f = (FILE *)user;
+    if (fseek(f, (long)offset, SEEK_SET)) return 0;
+    return (u32)fread(buf, 1, len, f);
+}
+
+// Opens a .zip and finds its DS ROM; the FILE to close, or 0.
+static FILE *zip_open(const char *path, HdsZipReader *r, HdsZipEntry *e)
+{
+    FILE *f = fopen(path, "rb");
+    long n;
+    if (!f) return 0;
+    setvbuf(f, 0, _IOFBF, 64 << 10);
+    if (fseek(f, 0, SEEK_END) || (n = ftell(f)) <= 0 || fseek(f, 0, SEEK_SET)) { fclose(f); return 0; }
+    r->user = f;
+    r->size = (u32)n;
+    r->read = zip_file_read;
+    if (hds_zip_find_rom(r, e)) { fclose(f); return 0; }
+    return f;
+}
+
 // A ROM from a .nds file or the first DS ROM inside a .zip (malloc'd).
 static u8 *load_rom(const char *path, u32 *size)
 {
-    u32 n = 0;
-    u8 *data = load_file(path, &n);
-    if (data && has_ext(path, ".zip"))
+    if (has_ext(path, ".zip"))
     {
-        HdsZipMem m;
         HdsZipReader r;
         HdsZipEntry e;
         u8 *rom = 0;
-        m.data = data;
-        m.size = n;
-        r.user = &m;
-        r.size = n;
-        r.read = hds_zip_mem_read;
-        if (hds_zip_find_rom(&r, &e) == 0 && (rom = (u8 *)malloc(e.size)) != 0 && hds_zip_extract(&r, &e, rom, e.size) == 0)
+        FILE *f = zip_open(path, &r, &e);
+        if (!f) return 0;
+        if ((rom = (u8 *)malloc(e.size)) != 0 && hds_zip_extract(&r, &e, rom, e.size) == 0)
         {
-            free(data);
+            fclose(f);
             *size = e.size;
             return rom;
         }
+        HDS_ERROR("[main] %s: %s (%u bytes inflated)", path, rom ? "cannot inflate" : "out of memory", e.size);
         free(rom);
-        free(data);
+        fclose(f);
         return 0;
     }
-    *size = n;
-    return data;
+    return load_file(path, size);
+}
+
+// The games list's header + banner of a zipped ROM: inflated from the start up to the banner's end
+// only (the banner sits after the ARM binaries, a few MB in), copied out on the way.
+struct ZipBanner
+{
+    u8 *p;        // 0x200 header + 0x840 banner
+    u32 pos;      // bytes inflated so far
+    u32 off;      // banner offset (0 until the header is in)
+    u32 got;      // banner bytes copied
+};
+
+static int zip_banner_write(void *user, const u8 *d, u32 n)
+{
+    ZipBanner *b = (ZipBanner *)user;
+    u32 start = b->pos, end = b->pos + n, a, z;
+    b->pos = end;
+    if (start < 0x200) memcpy(b->p + start, d, (end < 0x200 ? end : 0x200) - start);
+    if (end < 0x200) return 0;
+    if (!b->off) b->off = hds_load_le32(b->p + 0x68);
+    if (b->off < 0x200) return 1;   // no banner
+    a = start > b->off ? start : b->off;
+    z = end < b->off + 0x840 ? end : b->off + 0x840;
+    if (z > a)
+    {
+        memcpy(b->p + 0x200 + (a - b->off), d + (a - start), z - a);
+        b->got += z - a;
+    }
+    return end >= b->off + 0x840;   // nonzero: stop inflating
 }
 
 // A big .nds read from its file as the cartridge asks (hds_ds_load_rom_stream)
@@ -253,7 +302,22 @@ static u8 *load_rom_banner(const char *path, u32 *size)
     FILE *f;
     u8 *p;
     u32 off;
-    if (has_ext(path, ".zip")) return load_rom(path, size);
+    if (has_ext(path, ".zip"))
+    {
+        HdsZipReader r;
+        HdsZipEntry e;
+        ZipBanner b;
+        FILE *zf = zip_open(path, &r, &e);
+        if (!zf) return 0;
+        memset(&b, 0, sizeof(b));
+        b.p = (u8 *)calloc(1, 0x200 + 0x840);
+        if (b.p) hds_zip_extract_stream(&r, &e, zip_banner_write, 0, &b);   // (-1 when stopped early)
+        fclose(zf);
+        if (!b.p || b.pos < 0x200) { free(b.p); return 0; }
+        hds_store_le32(b.p + 0x68, b.got >= 0x440 ? 0x200 : 0);
+        *size = b.got >= 0x440 ? 0x200 + 0x840 : 0x200;
+        return b.p;
+    }
     f = fopen(path, "rb");
     if (!f) return 0;
     p = (u8 *)calloc(1, 0x200 + 0x840);
@@ -355,6 +419,7 @@ static void scan_games(void)
 {
     WIN32_FIND_DATA fd;
     HANDLE h = FindFirstFile("game:\\roms\\*", &fd);
+    DWORD t0 = GetTickCount();
     s_nGames = 0;
     if (h == INVALID_HANDLE_VALUE) return;
     do
@@ -371,7 +436,13 @@ static void scan_games(void)
         _snprintf(g->file, sizeof(g->file) - 1, "%s", fd.cFileName);
         _snprintf(path, sizeof(path) - 1, "game:\\roms\\%s", fd.cFileName);
         path[sizeof(path) - 1] = 0;
-        rom = load_rom_banner(path, &size);
+        {
+            DWORD tz = GetTickCount();
+            rom = load_rom_banner(path, &size);
+            if (has_ext(fd.cFileName, ".zip"))
+                HDS_INFO("[browser] %s: %s in %u ms", fd.cFileName, !rom || size < 0x200 ? "no DS ROM" : size > 0x200 ? "header + banner" : "header",
+                         (u32)(GetTickCount() - tz));
+        }
         if (!rom || size < 0x200) { free(rom); continue; }
         read_banner(g, rom, size);
         {
@@ -394,7 +465,7 @@ static void scan_games(void)
         s_nGames++;
     } while (FindNextFile(h, &fd));
     FindClose(h);
-    HDS_INFO("[browser] %d games in game:\\roms\\", s_nGames);
+    HDS_INFO("[browser] %d games in game:\\roms\\ (%u ms)", s_nGames, (u32)(GetTickCount() - t0));
 }
 
 // Pad: newly pressed buttons (with repeat for the D-pad), via xb_ui.
@@ -3310,6 +3381,104 @@ static void save_flush(HdsDs *ds)
 }
 
 // Loads `path` into a fresh machine and runs it. Returns GAME_QUIT / GAME_BROWSER.
+// ---- Zipped ROMs over 128 MB: inflated once to game:\romcache\XXXXXXXX.nds (the entry's CRC-32:
+// FATX names are at most 42 characters; a new dump gets a new name) and streamed from there like a
+// big .nds. A .part file renamed at the end (the CRC is checked), so a cut is never taken as done.
+struct ZipUnpack
+{
+    FILE *out;
+    DWORD shownAt;
+    int cancel;
+};
+
+static int zip_unpack_write(void *user, const u8 *p, u32 n)
+{
+    return fwrite(p, 1, n, ((ZipUnpack *)user)->out) != n;
+}
+
+static int zip_unpack_progress(void *user, u32 done, u32 total)
+{
+    ZipUnpack *u = (ZipUnpack *)user;
+    WORD b = UiInputPoll(&s_input);
+    if (b & XINPUT_GAMEPAD_B) u->cancel = 1;
+    if (GetTickCount() - u->shownAt >= 100 || done == total)
+    {
+        char buf[160];
+        float y, frac = total ? (float)done / total : 0.0f;
+        const float bx = 300.0f, bw = 680.0f;
+        u->shownAt = GetTickCount();
+        menu_begin();
+        y = UiDialog(760.0f, 300.0f, 0, TR("Preparing the game"), TR("B:Cancel"));
+        UiTextWrap(UI_REGULAR, 21, bw, 3, TR("A zipped game over 128 MB is unpacked to the hard disk once (game:\\romcache\\)."),
+                   buf, sizeof(buf));
+        UiText(UI_REGULAR, 21, xb_lang_rtl() ? bx + bw : bx, y + 16.0f, UI_COL_TEXT2, buf, xb_lang_rtl() ? UI_RIGHT : UI_LEFT);
+        UiRoundRect(bx, y + 110.0f, bw, 8, 4, D3DCOLOR_ARGB(30, 255, 255, 255), D3DCOLOR_ARGB(30, 255, 255, 255));
+        if (frac > 0) UiRoundRect(bx, y + 110.0f, bw * frac, 8, 4, UI_COL_ACCENT_HI, UI_COL_ACCENT);
+        _snprintf(buf, sizeof(buf) - 1, "%u / %u MB", done >> 20, total >> 20);
+        buf[sizeof(buf) - 1] = 0;
+        UiText(UI_REGULAR, 19, bx + bw, y + 140.0f, UI_COL_TEXT3, buf, UI_RIGHT);
+        menu_end();
+    }
+    return u->cancel;
+}
+
+// 1: `out` names the unpacked ROM (unpacked now or before); 0: not a big zip (load it as before);
+// -1: failed or cancelled (message shown).
+static int zip_unpack_big(const char *path, int rs, char *out, int outSize)
+{
+    HdsZipReader r;
+    HdsZipEntry e;
+    ZipUnpack u;
+    char part[MAX_PATH];
+    FILE *f;
+    WIN32_FILE_ATTRIBUTE_DATA fa;
+    ULARGE_INTEGER freeB;
+    DWORD t0;
+    int ok;
+    if (!has_ext(path, ".zip") || !rs || !(f = zip_open(path, &r, &e))) return 0;
+    if (rs < 0 && e.size <= (128u << 20)) { fclose(f); return 0; }
+    CreateDirectoryA("game:\\romcache", NULL);
+    _snprintf(out, outSize - 1, "game:\\romcache\\%08X.nds", e.crc);
+    out[outSize - 1] = 0;
+    if (GetFileAttributesExA(out, GetFileExInfoStandard, &fa) && !fa.nFileSizeHigh && fa.nFileSizeLow == e.size)
+    {
+        fclose(f);
+        HDS_INFO("[main] %s: unpacked copy %s", path, out);
+        return 1;
+    }
+    if (GetDiskFreeSpaceExA("game:\\", &freeB, NULL, NULL) && freeB.QuadPart < (u64)e.size + (16u << 20))
+    {
+        char msg[256];
+        fclose(f);
+        HDS_ERROR("[main] %s: %u MB to unpack, %u MB free", path, e.size >> 20, (u32)(freeB.QuadPart >> 20));
+        _snprintf(msg, sizeof(msg) - 1, TR("Not enough free space on the hard disk to unpack this game (%u MB needed)."), e.size >> 20);
+        msg[sizeof(msg) - 1] = 0;
+        message_screen(TR("HarissaDS"), msg);
+        return -1;
+    }
+    _snprintf(part, sizeof(part) - 1, "%s.part", out);
+    part[sizeof(part) - 1] = 0;
+    memset(&u, 0, sizeof(u));
+    UiInputInit(&s_input);
+    t0 = GetTickCount();
+    if ((u.out = fopen(part, "wb")) != 0) setvbuf(u.out, 0, _IOFBF, 256 << 10);
+    ok = u.out && hds_zip_extract_stream(&r, &e, zip_unpack_write, zip_unpack_progress, &u) == 0;
+    if (u.out && fclose(u.out)) ok = 0;
+    fclose(f);
+    UiInputInit(&s_input);
+    DeleteFileA(out);
+    if (ok && !MoveFileA(part, out)) ok = 0;
+    if (!ok)
+    {
+        DeleteFileA(part);
+        HDS_ERROR("[main] %s: unpacking to %s %s", path, out, u.cancel ? "cancelled" : "failed");
+        if (!u.cancel) message_screen(TR("HarissaDS"), TR("Cannot unpack this game (damaged .zip or hard disk error)."));
+        return -1;
+    }
+    HDS_INFO("[main] %s: unpacked to %s (%u MB in %u ms)", path, out, e.size >> 20, (u32)(GetTickCount() - t0));
+    return 1;
+}
+
 static int play(const char *path, const u8 *b9, const u8 *b7, const u8 *fw, u32 nf)
 {
     HdsDs *ds = hds_ds_create();
@@ -3341,10 +3510,18 @@ static int play(const char *path, const u8 *b9, const u8 *b7, const u8 *fw, u32 
     r = -1;
     {
         int rs = ini_int("romstream", -1);
-        FILE *rf = has_ext(path, ".zip") || !rs ? 0 : fopen(path, "rb");
+        char unz[MAX_PATH];
+        int zu = zip_unpack_big(path, rs, unz, sizeof(unz));
+        FILE *rf;
+        if (zu < 0)
+        {
+            hds_ds_destroy(ds);
+            return GAME_BROWSER;
+        }
+        rf = zu ? fopen(unz, "rb") : has_ext(path, ".zip") || !rs ? 0 : fopen(path, "rb");
         long rn = -1;
         if (rf && !fseek(rf, 0, SEEK_END)) rn = ftell(rf);
-        if (rf && rn > 0 && (rs > 0 || rn > (128L << 20)))
+        if (rf && rn > 0 && (zu || rs > 0 || rn > (128L << 20)))
         {
             r = hds_ds_load_rom_stream(ds, (u32)rn, rom_file_read, rom_file_close, rf, (u32)ini_int("romcache", 32) << 20);
             if (r) fclose(rf);
@@ -3543,6 +3720,13 @@ static int play(const char *path, const u8 *b9, const u8 *b7, const u8 *fw, u32 
     return r;
 }
 
+// Start-up milestones in the log ("[startup] <step>: N ms since start"): where the black screen goes.
+static DWORD s_bootT0;
+static void startup_mark(const char *step)
+{
+    HDS_INFO("[startup] %s: %u ms since start", step, (u32)(GetTickCount() - s_bootT0));
+}
+
 void __cdecl main()
 {
     IDirect3D9 *d3d;
@@ -3552,16 +3736,19 @@ void __cdecl main()
     u32 n9 = 0, n7 = 0, nf = 0;
     int s, k;
 
+    s_bootT0 = GetTickCount();
     s_log = fopen("game:\\harissads.log", "w");
     if (!s_log) s_log = fopen("cache:\\harissads.log", "w");   // read-only game:\ (Xenia)
     hds_log_set_sink(file_sink);
     HDS_INFO("HarissaDS %s (Xbox 360)", HDS_VERSION_STRING);
     ini_load("game:\\harissads.ini");
+#ifdef HDS_TEST_BUILD
     if (ini_int("unittests", 0))   // off by default: the suite takes minutes on the console (black screen)
     {
         int tests = 0, checks = 0, failed = hds_run_all_unit_tests(&tests, &checks);
         HDS_INFO("UNIT %s: %d tests, %d checks, %d failed", failed ? "FAIL" : "OK", tests, checks, failed);
     }
+#endif
 
     d3d = Direct3DCreate9(D3D_SDK_VERSION);
     ZeroMemory(&pp, sizeof(pp));
@@ -3577,6 +3764,7 @@ void __cdecl main()
         HDS_ERROR("[main] CreateDevice failed");
         goto quit;
     }
+    startup_mark("D3D device");
     xb_audio_init();
     xb_audio_set_target_ms(ini_int("audioms", 150));
     hds_thread_set_cpu(HDS_THREAD_ROLE_GX3D, ini_int("gxcpu", 2));   // 3D worker's hardware thread
@@ -3620,9 +3808,13 @@ void __cdecl main()
         }
     }
     s_layout = ini_int("layout", 0) % LAYOUTS;
-    // stats=0|1|2: off, FPS badge, full panel (also in the in-game menu). Default: the full panel in a test
-    // build (a VERSION ending in "-dev"), off in a release build.
-    s_stats = ini_int("stats", strstr(HDS_VERSION_STRING, "-dev") ? 2 : 0) % 3;
+    // stats=0|1|2: off, FPS badge, full panel (also in the in-game menu). Default: the full panel in a local
+    // test build (HDS_TEST_BUILD), ALWAYS off in a release or a public-source build.
+#ifdef HDS_TEST_BUILD
+    s_stats = ini_int("stats", 2) % 3;
+#else
+    s_stats = ini_int("stats", 0) % 3;
+#endif
     if (s_stats < 0) s_stats = 0;
     // the menus' choices from the last session (not in unattended runs: frames= / trace=)
     // settings=2: the settings file also in a scripted run (frames= / trace=)
@@ -3719,6 +3911,7 @@ void __cdecl main()
         s_hires3dOn = ini_int("gpu3dscale", s_hires3d ? 2 : 1) == 2 && ini_int("gpu3d", 1);
         xb_gpu2d_set_hires(s_hires3dOn ? 2 : 1);
         s_gpu2d = xb_gpu2d_init(s_dev, cache, s_gpu2dCheck) == 0;
+        startup_mark("GPU 2D renderer");
         xb_gpu2d_set_full_upload(ini_int("gpu2dfullupload", 0));
         xb_gpu2d_set_dump(ini_int("gpu2ddump", 0), t ? "game:\\" : "cache:\\");
         if (!s_gpu2d) HDS_WARN("[main] GPU 2D path unavailable: software 2D");
@@ -3743,7 +3936,9 @@ void __cdecl main()
         s_gpu3dPixels = ini_int("gpu3dpixels", 0) != 0;
         xb_gpu3d_set_pixels(s_gpu3dPixels);
         if (s_gpu2d && (ini_int("gpu3d", 1) || s_gpu3dCheck)) s_gpu3d = xb_gpu3d_init(s_dev) == 0;
+        startup_mark("GPU 3D renderer");
         if (xb_screen_init(s_dev) != 0) HDS_WARN("[main] screen filters unavailable: plain drawing");
+        startup_mark("screen filters");
         {
             u32 hits, compiled;
             double ms;
@@ -3765,6 +3960,7 @@ void __cdecl main()
     b9 = load_file("game:\\bios\\bios9.bin", &n9);
     b7 = load_file("game:\\bios\\bios7.bin", &n7);
     fw = load_file("game:\\bios\\firmware.bin", &nf);
+    startup_mark("BIOS files");
     if (!b9 || !b7 || n9 != HDS_BIOS9_SIZE || n7 != HDS_BIOS7_SIZE)
     {
         // no (valid) dumps: the built-in BIOS, direct boot only
@@ -3791,6 +3987,7 @@ void __cdecl main()
         play(path, b9, b7, fw, nf);
         goto quit;
     }
+    startup_mark("ready for the menus");
     if ((s_settingsOn && s_uiLang < 0 && !s_browserTest) || ini_int("langscreen", 0))
     {
         // no language chosen yet: the list of languages first (starting on the console's); ini
@@ -3806,6 +4003,7 @@ void __cdecl main()
     }
     scan_games();
     UiInputInit(&s_input);
+    startup_mark("games list scanned");
     for (;;)
     {
         int i = browser();

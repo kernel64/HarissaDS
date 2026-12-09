@@ -20,9 +20,9 @@ each release.
 | NooDS (Hydr8gon) | GPL-3.0 | study |
 | DeSmuME | GPL-2.0-or-later | study |
 | Research by StrikerX3 on DS 3D rendering | articles | study |
-| StrikerX3's nds-interp (Ivan Roberto de Oliveira) | MIT | the polygon edge slope model is ported in `core/ds/hds_gx_raster.cpp` (see THIRD_PARTY.md); its hardware line captures are checked by `hdstest --gx-hwdata interp` |
+| StrikerX3's nds-interp (Ivan Roberto de Oliveira) | MIT | the polygon edge slope model is ported in `core/ds/hds_gx_raster.cpp` (see THIRD_PARTY.md); our rasterizer was checked against its hardware line captures |
 | StrikerX3's nds-attrinterp and nds-aa | no licence stated | documentation and data only (fill rules, attribute interpolation, anti-aliasing gradients); no code taken |
-| Jakly's polyrastertest | MIT | hardware-recorded rasterization data, read from the release ROM by `hdstest --gx-hwdata polyraster`; its comments document the fill-rule quirks we follow |
+| Jakly's polyrastertest | MIT | hardware-recorded rasterization data our rasterizer was checked against; its comments document the fill-rule quirks we follow |
 
 ## Our own projects
 

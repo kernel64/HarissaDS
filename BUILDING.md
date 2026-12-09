@@ -14,22 +14,6 @@ The core (`core/`) is portable C++ that also compiles with Visual Studio 2010's 
 `enum class`, range-for, `constexpr`, `<thread>` / `<atomic>`, brace initialisation or
 `= default` there.
 
-## PC test program (`hdstest`)
-
-The same core builds on Windows and Linux as a headless runner with the unit tests:
-
-```
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build
-build/hdstest --unit
-build/hdstest --run game.nds --frames 600 --out frames/   # --hle-bios: the built-in BIOS
-```
-
-`hdstest --help` lists the modes; `--run`'s options (traces, frame dumps, save states, scripted
-input) are read in `platform/host/hds_run.cpp`.
-A big-endian PowerPC build (`cmake/toolchain-ppc64be.cmake`, run under QEMU) checks the core
-on the console's byte order.
-
 ## Generated files
 
 These are committed; regenerate them after changing their sources (Python 3, Pillow):

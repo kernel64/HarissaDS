@@ -473,6 +473,8 @@ static IDirect3DTexture9 *s_white;          // bound when a unit is unused
 static DWORD s_fence[2];
 static int s_fenceSet[2], s_set, s_ready;
 static u64 s_frames, s_taken, s_declined, s_polys, s_draws, s_texNew;
+static u64 s_now;          // frames seen, never reset (s_frames is the log's count): the texture cache's clock
+static u64 s_texMiss;      // frames in software because a texture found no place in the cache
 static u64 s_texStale, s_texNoGen, s_texSame;   // + known textures whose pages changed but not their bytes   // decodes of a known texture whose VRAM changed; of merged-slot textures
 static u64 s_tPrep, s_tOrder, s_tVerts, s_tDraw;   // time base ticks per phase of the sink
 // exact mode: records (this thread's share, then the wait for the helpers; the helpers' own time), the AA layer pass
@@ -729,10 +731,15 @@ static IDirect3DTexture9 *make_texture(int w, int h, D3DFORMAT fmt)
 // (its wrap bits aside), PLTT_BASE and the generations of the VRAM pages the
 // image and the palettes are in (bumped by every write: a page written since
 // the decode makes the entry stale). Textures in a merged slot (several banks
-// on one slot) have no generation: decoded every frame. Old entries are
-// released 4 frames after their last use (the GPU is done with them then).
+// on one slot) have no generation: decoded every frame. An entry can be
+// replaced 4 frames after its last use (the GPU is done with it then); tex_sweep
+// releases those unused for TEX_IDLE frames. Lookups probe TEX_PROBE entries:
+// 2048 entries for the ~460 textures a frame of Aliens Infestation's menus (512
+// filled whole probe windows with textures in use: those polygons came out white).
 
-#define TEX_SLOTS 512
+#define TEX_SLOTS 2048
+#define TEX_PROBE 16
+#define TEX_IDLE 300
 #define TEX_MAX_DIM 1024
 
 struct TexEntry
@@ -817,7 +824,7 @@ static int atlas_alloc(u32 w, u32 h, u32 *ox, u32 *oy)
     {
         int best = -1;
         for (p = 0; p < ATLAS_PAGES; p++)
-            if (s_frames - s_atlas[p].lastUse >= 4 && (best < 0 || s_atlas[p].lastUse < s_atlas[best].lastUse)) best = p;
+            if (s_now - s_atlas[p].lastUse >= 4 && (best < 0 || s_atlas[p].lastUse < s_atlas[best].lastUse)) best = p;
         if (best < 0) return -1;
         for (i = 0; i < TEX_SLOTS; i++)
             if (s_tex[i].used && s_tex[i].page == best) s_tex[i].used = 0;
@@ -997,9 +1004,26 @@ static int tex_decode_atlas(const HdsGxRenderIn *in, u32 tp, u32 pltt, u32 w, u3
     e->page = p;
     e->ox = ox;
     e->oy = oy;
-    s_atlas[p].lastUse = s_frames;
+    s_atlas[p].lastUse = s_now;
     s_atlasTex++;
     return 1;
+}
+
+// Entries unused for TEX_IDLE frames: their own textures released (atlas space comes back at the page's wipe).
+// A slice of the cache a frame: the whole of it every TEX_SLOTS / 32 frames.
+static void tex_sweep(void)
+{
+    static u32 next;
+    u32 i;
+    for (i = 0; i < 32; i++)
+    {
+        TexEntry *e = &s_tex[next];
+        next = (next + 1) & (TEX_SLOTS - 1);
+        if (!e->used || s_now - e->lastFrame < TEX_IDLE) continue;
+        if (e->t && e->page < 0) e->t->Release();
+        e->used = 0;
+        e->t = NULL;
+    }
 }
 
 static TexEntry *tex_get(const HdsGxRenderIn *in, u32 tp, u32 pltt)
@@ -1011,13 +1035,13 @@ static TexEntry *tex_get(const HdsGxRenderIn *in, u32 tp, u32 pltt)
     TexEntry *e, *victim = 0;
     if (w > TEX_MAX_DIM || h > TEX_MAX_DIM) return NULL;
     hidx = (key * 2654435761u ^ pltt * 40503u) & (TEX_SLOTS - 1);
-    for (i = 0; i < 16; i++)
+    for (i = 0; i < TEX_PROBE; i++)
     {
         e = &s_tex[(hidx + i) & (TEX_SLOTS - 1)];
         if (e->used && e->key == key && e->pltt == pltt && !noGen && e->gen == gen)
         {
-            e->lastFrame = s_frames;
-            if (e->page >= 0) s_atlas[e->page].lastUse = s_frames;
+            e->lastFrame = s_now;
+            if (e->page >= 0) s_atlas[e->page].lastUse = s_now;
             return e;
         }
         if (e->used && e->key == key && e->pltt == pltt && !noGen && e->hash)
@@ -1027,15 +1051,15 @@ static TexEntry *tex_get(const HdsGxRenderIn *in, u32 tp, u32 pltt)
             if (hash && hash == e->hash)
             {
                 e->gen = gen;
-                e->lastFrame = s_frames;
-                if (e->page >= 0) s_atlas[e->page].lastUse = s_frames;
+                e->lastFrame = s_now;
+                if (e->page >= 0) s_atlas[e->page].lastUse = s_now;
                 s_texSame++;
                 return e;
             }
         }
         if (e->used && e->key == key && e->pltt == pltt) { if (noGen) s_texNoGen++; else s_texStale++; }
         if (!e->used) { if (!victim || victim->used) victim = e; }
-        else if (s_frames - e->lastFrame >= 4 && (!victim || (victim->used && e->lastFrame < victim->lastFrame))) victim = e;
+        else if (s_now - e->lastFrame >= 4 && (!victim || (victim->used && e->lastFrame < victim->lastFrame))) victim = e;
     }
     if (!victim) return NULL;   // (the set is full of textures in use: drawn untextured this time)
     if (victim->used && victim->t && victim->page < 0) victim->t->Release();   // (atlas space: back at the page's wipe)
@@ -1044,7 +1068,7 @@ static TexEntry *tex_get(const HdsGxRenderIn *in, u32 tp, u32 pltt)
     victim->pltt = pltt;
     victim->gen = noGen ? 0xFFFFFFFFu : gen;
     victim->hash = noGen ? 0 : (hash ? hash : tex_hash(in, tp, pltt, w, h));
-    victim->lastFrame = s_frames;
+    victim->lastFrame = s_now;
     victim->page = -1;
     victim->ox = victim->oy = 0;
     if (!(s_exact && !noGen && w <= ATLAS_MAX_TEX && h <= ATLAS_MAX_TEX && tex_decode_atlas(in, tp, pltt, w, h, victim)))
@@ -1091,7 +1115,7 @@ struct Batch
 static IDirect3DVertexBuffer9 *s_vb[2];   // per set (written by the CPU, fenced)
 
 // tex_get once per distinct texture a frame
-#define MEMO 64
+#define MEMO 256
 struct TexMemo
 {
     u32 tp, pltt;
@@ -1104,8 +1128,8 @@ static TexEntry *tex_memo(const HdsGxRenderIn *in, u32 tp, u32 pltt)
 {
     TexMemo *m = &s_memo[((tp >> 3) ^ (tp >> 20) ^ pltt * 7u) & (MEMO - 1)];
     u32 key = tp & ~0x000F0000u;
-    if (m->frame == s_frames && m->tp == key && m->pltt == pltt) return m->t;
-    m->frame = s_frames;
+    if (m->frame == s_now && m->tp == key && m->pltt == pltt) return m->t;
+    m->frame = s_now;
     m->tp = key;
     m->pltt = pltt;
     m->t = tex_get(in, tp, pltt);
@@ -1439,7 +1463,7 @@ static int sink_run(void *user, const HdsGxRenderIn *in, int resumed)
     PolyVtx *vb = NULL;
     int lastShadow = 0;
     u32 *recs = NULL;       // exact mode: the set's span records
-    int nrec = 0, overflow = 0, exLast = 0, pendClear = 0, aux, fogOn, aaOn;
+    int nrec = 0, overflow = 0, texMiss = 0, exLast = 0, pendClear = 0, aux, fogOn, aaOn;
     D3DCOLOR rearCol = 0;
     int rearId = 0, idsResolved = 0, snapTaken = 0, group = 0, grpId = -1, grpMixed = 0, curGroup = 0;
     u32 rearD = 0;
@@ -1451,6 +1475,8 @@ static int sink_run(void *user, const HdsGxRenderIn *in, int resumed)
     float c0[4];
     s_ds = (HdsDs *)user;
     s_frames++;
+    s_now++;
+    tex_sweep();
     if (s_ready <= 0 || (s_hires > 1 ? xb_gpu2d_surfaces_hi(&rt, &depth) : xb_gpu2d_surfaces(&rt, &depth))) return 0;
     if (disp & 0x4000)
     {
@@ -1555,7 +1581,7 @@ static int sink_run(void *user, const HdsGxRenderIn *in, int resumed)
             for (kk = 0; kk < n; kk++) s_perm[kk] = (u16)kk;
         }
         if (reordered) s_exReordered++;
-        for (kk = 0; kk < n && !overflow; kk++)
+        for (kk = 0; kk < n && !overflow && !texMiss; kk++)
         {
             const HdsGxPoly *p = &in->polys[s_order2[k = s_perm[kk]]];
             int textured = (disp & 1) && ((p->tex >> 26) & 7) != 0, translucent = hds_gx_poly_translucent(p, disp);
@@ -1590,7 +1616,13 @@ static int sink_run(void *user, const HdsGxRenderIn *in, int resumed)
             {
                 te = tex_memo(in, p->tex, p->pltt);
                 tex = te ? te->t : NULL;
-                if (!tex) textured = 0;
+                if (!tex)
+                {
+                    // no place for its texture (or no memory): drawn untextured it would be white, so the
+                    // frame goes to the software render
+                    texMiss = 1;
+                    break;
+                }
                 tsize = (int)((p->tex >> 20) & 7) + 8 * (int)((p->tex >> 23) & 7);
             }
             tflags = mode + (textured ? 4 : 0);
@@ -1840,10 +1872,12 @@ static int sink_run(void *user, const HdsGxRenderIn *in, int resumed)
                 overflow = 1;
             }
         }
-        if (overflow)
+        if (overflow || texMiss)
         {
-            // more span records than the texture holds (or top depth copies: s_exSnapOver): this frame in software
-            s_exOverflow++;
+            // more span records than the texture holds (or top depth copies: s_exSnapOver), or a texture without a
+            // place in the cache: this frame in software
+            if (texMiss) s_texMiss++;
+            else s_exOverflow++;
             HDS_PROF_END(prof);
             xb_gpu2d_set_gpu3d_layer(NULL);
             return 0;
@@ -2403,6 +2437,7 @@ int xb_gpu3d_sink(void *user, const HdsGxRenderIn *in)
             // more span records than the texture holds: this frame in software
             s_rec[set]->UnlockRect(0);
             s_frames++;
+            s_now++;
             s_exOverflow++;
             xb_gpu2d_set_gpu3d_layer(NULL);
             HDS_PROF_END(prof);
@@ -2651,8 +2686,8 @@ void xb_gpu3d_shutdown(void)
 void xb_gpu3d_log(void)
 {
     if (!s_frames) return;
-    HDS_INFO("[gpu3d] %llu frames: %llu on the GPU, %llu in software (rear-plane bitmap); %.0f polygons, %.1f draw calls, %.1f new textures a frame",
-             s_frames, s_taken, s_declined, s_taken ? (double)s_polys / (double)s_taken : 0.0,
+    HDS_INFO("[gpu3d] %llu frames: %llu on the GPU, %llu in software (rear-plane bitmap), %llu (texture cache full); %.0f polygons, %.1f draw calls, %.1f new textures a frame",
+             s_frames, s_taken, s_declined, s_texMiss, s_taken ? (double)s_polys / (double)s_taken : 0.0,
              s_taken ? (double)s_draws / (double)s_taken : 0.0, s_taken ? (double)s_texNew / (double)s_taken : 0.0);
     if (s_taken)
     {
@@ -2699,6 +2734,7 @@ void xb_gpu3d_log(void)
              "%.1f a frame kept (pages written, bytes the same)",
              s_taken ? (double)s_texStale / (double)s_taken : 0.0, s_taken ? (double)s_texNoGen / (double)s_taken : 0.0,
              s_taken ? (double)s_texSame / (double)s_taken : 0.0);
+    s_texMiss = 0;
     s_frames = s_taken = s_declined = s_polys = s_draws = s_texNew = s_texStale = s_texNoGen = s_texSame = 0;
 }
 

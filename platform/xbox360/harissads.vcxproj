@@ -36,6 +36,12 @@
     <HdsRepoRoot>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\..'))\</HdsRepoRoot>
     <HdsVersion>$([System.IO.File]::ReadAllText('$(HdsRepoRoot)VERSION').Trim())</HdsVersion>
     <LinkIncremental>false</LinkIncremental>
+    <!-- Test build (unit tests, reference framework, statistics panel on by default): only where the tests
+         exist, never in a release (tools/package_release.py builds with /p:HdsTestBuild=0) nor in the public
+         source, which has no tests. -->
+    <HdsTestBuild Condition="'$(HdsTestBuild)'=='' and Exists('$(HdsRepoRoot)tests\unit\unit_tests.h')">1</HdsTestBuild>
+    <HdsTestBuild Condition="'$(HdsTestBuild)'==''">0</HdsTestBuild>
+    <HdsTestDefine Condition="'$(HdsTestBuild)'=='1'">HDS_TEST_BUILD;</HdsTestDefine>
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
@@ -45,7 +51,7 @@
       <ExceptionHandling>Async</ExceptionHandling>
       <BufferSecurityCheck>false</BufferSecurityCheck>
       <RuntimeTypeInfo>false</RuntimeTypeInfo>
-      <PreprocessorDefinitions>_XBOX;Z_SOLO;HDS_VERSION=$(HdsVersion);%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>_XBOX;Z_SOLO;HDS_VERSION=$(HdsVersion);$(HdsTestDefine)%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalIncludeDirectories>$(HdsRepoRoot);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <CompileAs>CompileAsCpp</CompileAs>
     </ClCompile>
@@ -91,11 +97,14 @@
   <!-- The portable core and the unit tests are picked up by wildcard: object
        files share one directory, so source file names must be unique across
        core/ and tests/unit/. -->
+  <ItemGroup Condition="'$(HdsTestBuild)'=='1'">
+    <ClCompile Include="..\..\tests\unit\*.cpp" />
+    <!-- The reference framework (its unit tests run on the console). -->
+    <ClCompile Include="..\..\tests\ref\*.cpp" />
+    <ClInclude Include="..\..\tests\unit\*.h" />
+  </ItemGroup>
   <ItemGroup>
     <ClCompile Include="..\..\core\**\*.cpp" />
-    <ClCompile Include="..\..\tests\unit\*.cpp" />
-    <!-- The reference framework (its unit tests run on the console; the console test mode comes later). -->
-    <ClCompile Include="..\..\tests\ref\*.cpp" />
     <ClCompile Include="..\host\png_write.cpp" />
     <!-- zlib, inflate only (zipped ROMs, PNG), compiled as C. -->
     <ClCompile Include="..\..\third_party\zlib\adler32.c;..\..\third_party\zlib\crc32.c;..\..\third_party\zlib\inffast.c;..\..\third_party\zlib\inflate.c;..\..\third_party\zlib\inftrees.c;..\..\third_party\zlib\zutil.c">
@@ -129,7 +138,6 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\..\core\**\*.h" />
-    <ClInclude Include="..\..\tests\unit\*.h" />
   </ItemGroup>
   <ItemGroup>
     <None Include="title\xex.xml" />
