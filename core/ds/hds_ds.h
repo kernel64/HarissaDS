@@ -14,6 +14,7 @@
 #include "../arm/hds_arm.h"
 #include "../cart/hds_header.h"
 #include "hds_wifi.h"
+#include "hds_air.h"
 
 // ---- Sizes ----
 #define HDS_MAIN_RAM_SIZE (4u << 20)
@@ -248,6 +249,7 @@ struct HdsDs
     u8 oam[HDS_OAM_SIZE];
     u8 *vram;                  // banks A-I back to back
     HdsWifi wifi;              // Wi-Fi unit (hds_wifi.cpp)
+    struct HdsWifiLink *wifiLink;   // its link to other consoles (hds_air.h); NULL: nobody around (the default)
     int haveBios;              // real BIOS dumps loaded
     int hleBios;               // the built-in BIOS instead (hds_ds_set_bios_hle; direct boot only)
 
@@ -278,7 +280,7 @@ struct HdsDs
     u32 io2dA[0x70 / 4], io2dB[0x70 / 4];   // 2D engine registers (phase 3)
     u8 io3d[0x400];            // 3D registers 4000320h-40006A3h (stored, phase 4)
     u8 sound[0x100 + 0x20];    // sound registers 4000400h-400051Fh (stored, phase 5)
-    u16 vcount;
+    u16 vcount;                // a VCOUNT write + 1, taken at the next line's start (0: none; linked consoles keep step)
     int line;                  // current scanline (0-262)
     int inHblank9, inHblank7;
     s64 lineStart;             // bus cycle of the current line's start
@@ -353,6 +355,15 @@ struct HdsDs
     s16 *micClip;
     u32 micClipLen, micClipRate;
     s64 micStart;
+    // Live microphone stream (hds_ds_mic_stream; a setting, not in save states). Ring of HDS_MIC_RING samples
+    // written by hds_ds_mic_push (micWr = samples ever written); a conversion reads the sample at
+    // micPos0 + ((now - micT0) * micRate + micRem) / 33513982 (ARM7 bus time), re-anchored at each push.
+    int micOn, micFresh, micUnderFlag;
+    u32 micRate, micWr, micPos0;
+    u64 micRem;
+    s64 micT0;
+    s16 *micRing;
+    u32 micReads, micUnder, micSkips;   // channel 6 conversions (hds_ds_mic_take_reads), underruns, skips
     u32 gxIrqMode;             // GXSTAT bits 30-31 as the 3D unit holds them (for the recompiler's IF acknowledges)
     int mathInstant;           // fast timing: divider / square root results at once, never busy (hds_ds_set_math_instant)
     int spuBatch;              // fast timing: output samples mixed per sound event (hds_ds_set_spu_batch; 0 / 1: one, exact)
@@ -377,7 +388,7 @@ struct HdsDs
     // input at the render point and returns 1 when it renders it. Not machine state.
     int (*gpu3dSink)(void *user, const struct HdsGxRenderIn *in);
     void *gpu3dUser;
-    void (*gpu3dJoin)(void *user);   // optional: the sink is done reading the render input (hds_ds_set_gpu3d_join)
+    int (*gpu3dJoin)(void *user);   // optional: the sink is done reading the render input (hds_ds_set_gpu3d_join)
     int (*gpu3dPixels)(void *user, u32 *frame);   // optional: a taken frame's pixels from the sink (hds_ds_set_gpu3d_pixels)
     int gpu3dCheck;            // a taken frame rendered in software at once too (hds_ds_set_gpu3d_check)
     u32 vramPageGen[41];       // per 16 KB page of VRAM banks A-I: bumped by every write (GPU upload caches)
@@ -531,7 +542,8 @@ void hds_ds_set_gpu3d(HdsDs *ds, int (*sink)(void *user, const struct HdsGxRende
 // Optional, with a sink that keeps reading the render input after it returns (work on other threads): called
 // (with the sink's user) before that input or the texture memory it views can change (V-Blank, a VRAMCNT change
 // of texture banks, hds_gpu3d_sync); it returns once the sink no longer reads them. NULL: none (the default).
-void hds_ds_set_gpu3d_join(HdsDs *ds, void (*join)(void *user));
+// Returns 0, or 1 when the frame the sink took could not be drawn after all: it is then rendered in software.
+void hds_ds_set_gpu3d_join(HdsDs *ds, int (*join)(void *user));
 // Optional, with a sink: where a taken frame's pixels are needed (see hds_ds_set_gpu3d), pixels(user, frame) is
 // asked first to fill frame (256 x 192, the hds_gpu3d_line format) with the picture the sink drew and return 0;
 // any other value: the software render, as without it. The emulated state then follows the sink's picture: give one
@@ -568,6 +580,8 @@ void hds_ds_set_gx_instant(HdsDs *ds, int on);
 void hds_ds_set_gx_word_fast(HdsDs *ds, int on);
 // Diagnostics (log lines "[video] ..."): the 2D engines' registers and OBJs, the last 3D render job
 void hds_gpu2d_debug_dump(HdsDs *ds);
+// diagnostic (hdstest --mic-dump): called at every microphone conversion with the ARM7 bus time and the 12-bit value
+extern void (*hds_mic_hook)(HdsDs *ds, s64 time, u32 value);
 extern u32 *hds_io_stats;   // diagnostic: 0x1000 counters, [cpu * 0x800 + write * 0x400 + offset / 4], or NULL
 void hds_gpu3d_debug_dump(HdsDs *ds);
 void hds_ds_set_slice_cap(HdsDs *ds, int cycles);
@@ -591,6 +605,17 @@ u32 hds_ds_take_rumble(HdsDs *ds);
 // its start at each press, looped), or white noise ("blowing", the default) with pcm NULL. A setting like a
 // key binding: games see that sound. Returns 0, -1 when out of memory (noise then).
 int hds_ds_set_mic_clip(HdsDs *ds, const s16 *pcm, u32 count, u32 rate);
+// Live microphone stream (a real microphone; a setting like the clip, not in save states). The front end pushes
+// what it captured since the last frame (mono s16, host order, `rate` Hz) before each hds_ds_run_frame; channel 6
+// then reads it by emulated time, two frames behind the newest sample. HDS_KEY_MIC still gives the noise /
+// the clip. Off (the default): exactly the behaviour without it. Returns 0, -1 when out of memory (stays off).
+#define HDS_MIC_RING 8192u
+int hds_ds_mic_stream(HdsDs *ds, int on, u32 rate);
+void hds_ds_mic_push(HdsDs *ds, const s16 *pcm, u32 count);
+// Channel 6 conversions since the last call (is the game listening?), stream or not.
+u32 hds_ds_mic_take_reads(HdsDs *ds);
+// Conversions past the newest sample (pushes too late) and re-anchors after the reader fell behind, so far.
+void hds_ds_mic_stats(const HdsDs *ds, u32 *underruns, u32 *skips);
 //  - cartridge instant: a ROM transfer's words are ready when the CPU asks (no leading gap, no time per
 //    word): its ROMCTRL polling loop passes at the first read. Transfers a DMA waits for keep their timing.
 void hds_ds_set_cart_instant(HdsDs *ds, int on);
@@ -723,6 +748,7 @@ void hds_firmware_default(u8 *fw);
 // User settings override (both copies, CRCs updated): language 0-5 (< 0 keeps), nickname up to
 // 10 ASCII characters (NULL / "" keeps). Takes effect at the next boot. Returns copies changed.
 int hds_firmware_set_user(u8 *fw, int language, const char *nick);
+int hds_firmware_set_mac(u8 *fw, const u8 *mac);   // Wi-Fi address (6 bytes); 1 done, 0 no valid Wi-Fi area
 void hds_boot_direct(HdsDs *ds);
 
 #endif

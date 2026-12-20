@@ -36,7 +36,8 @@ void xb_gpu3d_shutdown(void);
 int xb_gpu3d_sink(void *user, const struct HdsGxRenderIn *in);
 // The core's join (hds_ds_set_gpu3d_join; also called by the 2D compositor before it reads the layer): a frame the
 // exact mode started (span records on helper threads) is drawn now. No-op otherwise.
-void xb_gpu3d_join(void *user);
+// Returns 1 when a frame the sink took could not be drawn (no layer: the core renders it in software).
+int xb_gpu3d_join(void *user);
 // gpu3dpixels=1: the core's pixel requests (hds_ds_set_gpu3d_pixels, user = the HdsDs) answered with the exact
 // mode's layer read back (waits for the GPU); -1 (software render) without exact mode or a GPU layer for the frame.
 // xb_gpu3d_set_pixels before xb_gpu3d_init.
@@ -75,6 +76,14 @@ void xb_gpu3d_set_exact_inval(int on);
 void xb_gpu3d_set_exact_reorder(int on);
 // Debug: no anti-aliasing layer pass in exact mode (not exact; measures that pass's cost)
 void xb_gpu3d_set_exact_noaa(int on);
+// Exact mode: the anti-aliasing layer pass skips, by hi-stencil, the 4x4 tiles with no edge pixel (same picture,
+// less GPU time). Default on.
+void xb_gpu3d_set_exact_his(int on);
+// GPU hang of 2026-12-17 (see s_exAaFence): GPU fences in the anti-aliasing pass, printed by the next function after a hang;
+// quiet 0 = without the draw that avoids it. Default 0, 1.
+void xb_gpu3d_set_aa_test(int fences, int quiet);
+void xb_gpu3d_log_aa_fences(void);
+void xb_gpu3d_set_hiz(int on);   // exact mode: hierarchical Z updates during the 3D frame (ini gpu3dhiz=)
 // High-resolution 3D (before xb_gpu3d_init, after xb_gpu2d_set_hires(2) + xb_gpu2d_init): the approximate mode
 // draws at 2x (512 x 384, the 2D path's surfaces) into a 512 x 512 layer. Ignored in exact mode. No gpu3dcheck.
 void xb_gpu3d_set_hires(int scale);

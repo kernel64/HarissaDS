@@ -48,4 +48,7 @@ int NetDownload(const char *url, const char *file, u32 expected, int (*progress)
 // The SHA-256 of a file as 64 lowercase hex digits. Returns 1, 0 (unreadable), -1 (stopped).
 int NetSha256File(const char *file, char hex[65], int (*progress)(void *user, u32 done, u32 total), void *user);
 
+// Test builds (HDS_TEST_BUILD): the round-trip test of xb_nettest.cpp, on its own thread.
+void NetLinkTest(int port, int cpu);
+
 #endif

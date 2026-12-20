@@ -36,6 +36,8 @@
     <HdsRepoRoot>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)\..\..'))\</HdsRepoRoot>
     <HdsVersion>$([System.IO.File]::ReadAllText('$(HdsRepoRoot)VERSION').Trim())</HdsVersion>
     <LinkIncremental>false</LinkIncremental>
+    <!-- (another object folder for this project alone: tools/package_release.py) -->
+    <IntDir Condition="'$(HdsIntDir)'!=''">$(HdsIntDir)</IntDir>
     <!-- Test build (unit tests, reference framework, statistics panel on by default): only where the tests
          exist, never in a release (tools/package_release.py builds with /p:HdsTestBuild=0) nor in the public
          source, which has no tests. -->
@@ -64,7 +66,8 @@
       <ConfigurationFile>title\xex.xml</ConfigurationFile>
       <!-- Title data (name "HarissaDS", 64x64 title image) for the dashboards (Aurora): an XDBF/SPA
            section named after the title ID, built from title\harissads.gameconfig below. -->
-      <AdditionalSections>48414453=$(OutDir)spa.bin</AdditionalSections>
+      <!-- The microphone module (mic\xb_mic_module.h), a DLL loaded only when a microphone is used. -->
+      <AdditionalSections>48414453=$(OutDir)spa.bin;hdsmic=$(OutDir)harissads_mic.xex</AdditionalSections>
     </ImageXex>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Xbox 360'">
@@ -101,6 +104,7 @@
     <ClCompile Include="..\..\tests\unit\*.cpp" />
     <!-- The reference framework (its unit tests run on the console). -->
     <ClCompile Include="..\..\tests\ref\*.cpp" />
+    <ClCompile Include="..\..\tests\xbox360\*.cpp" />
     <ClInclude Include="..\..\tests\unit\*.h" />
   </ItemGroup>
   <ItemGroup>
@@ -115,6 +119,7 @@
     <ClCompile Include="xb_audio.cpp" />
     <ClCompile Include="xb_ui.cpp" />
     <ClCompile Include="xb_lang.cpp" />
+    <ClCompile Include="xb_log.cpp" />
     <ClCompile Include="xb_net.cpp">
       <AdditionalIncludeDirectories>..\..\third_party\bearssl\inc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
@@ -135,6 +140,8 @@
     <ClCompile Include="xb_gpu3d.cpp" />
     <ClCompile Include="xb_thread.cpp" />
     <ClCompile Include="xb_shcache.cpp" />
+    <ClCompile Include="xb_mic.cpp" />
+    <ClCompile Include="xb_lan.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\..\core\**\*.h" />

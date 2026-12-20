@@ -52,14 +52,14 @@ static const char *const s_srcLabel[HDS_PAD_COUNT] = {
 static const char *const s_actKey[HDS_ACT_COUNT] = {
     "a", "b", "x", "y", "l", "r", "start", "select", "up", "down", "left", "right", "mic",
     "touch", "menu", "ffwd", "ffwdhold", "qsave", "qload", "swap", "layout", "shot", "rewind", "pause", "step", "slowmo",
-    "lid", "tap1", "tap2", "tap3", "tap4", "quit",
+    "lid", "tap1", "tap2", "tap3", "tap4", "talk", "quit",
 };
 static const char *const s_actLabel[HDS_ACT_COUNT] = {
     "DS A", "DS B", "DS X", "DS Y", "DS L", "DS R", "DS START", "DS SELECT", "DS Up", "DS Down", "DS Left", "DS Right",
     "Microphone (blow)",
     "Touch the screen", "Menu", "Fast forward on / off", "Fast forward (hold)", "Quick save", "Quick load", "Swap screens",
     "Next screen layout", "Screenshot", "Rewind (hold)", "Pause", "Frame advance (paused)", "Slow motion on / off",
-    "Close / open the lid", "Tap point 1", "Tap point 2", "Tap point 3", "Tap point 4", "Quit",
+    "Close / open the lid", "Tap point 1", "Tap point 2", "Tap point 3", "Tap point 4", "Talk (microphone, hold)", "Quit",
 };
 static const u16 s_keyBit[HDS_ACT_DS_COUNT] = {
     0x001, 0x002, 0x400, 0x800, 0x200, 0x100, 0x008, 0x004, 0x040, 0x080, 0x020, 0x010, 0x1000,

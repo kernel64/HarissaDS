@@ -74,6 +74,8 @@ struct HdsG2dLine
     u8 objMosPost;          // OBJ vertical mosaic counter after this line (the next line's OBJs use it)
     u16 powcnt1;
     u8 palSlot;             // the standard palette this line read: 0 the frame's last, n > 0 snapshot n - 1 (HdsG2dEngine.palSnap)
+    u8 extSlot;             // the same for the BG extended palettes (HdsG2dEngine.extSnap)
+    u8 objPalSlot;          // the same for the OBJ palette, as the OBJs drawn during this line (the next line's) read it (.objPalSnap)
     const u32 *line3d;      // engine A: the 3D line the render read (NULL: none / 3D off)
 };
 
@@ -91,8 +93,13 @@ struct HdsG2dEngine
     const u8 *bgPage[32], *objPage[16];
     const u8 *bgExt[4], *objExt;   // extended palette slots (8 KB), NULL = not allocated
     const u8 *pal;              // the engine's palettes (BG at +0, OBJ at +200h; 1 KB)
-    const u8 *palSnap;          // palSnaps earlier palettes of this frame, 1 KB each (lines' palSlot)
+    const u8 *palSnap;          // palSnaps earlier palettes of this frame, 1 KB each, the BG half valid (lines' palSlot)
     int palSnaps;
+    const u8 *objPalSnap;       // objPalSnaps earlier OBJ palettes, 512 bytes each (lines' objPalSlot)
+    int objPalSnaps;
+    const u8 *extSnap;          // extSnaps earlier states of the BG extended palettes, 4 slots of 8 KB each (lines' extSlot)
+    const u8 *extAvail;         // per snapshot: bit n, slot n was allocated (else its 8 KB are not valid)
+    int extSnaps;
     const u8 *oam;              // the engine's OAM (1 KB)
 };
 
@@ -162,7 +169,11 @@ static HDS_INLINE u32 hds_g2d_i(s32 v)
 #define HDS_G2D_T_PAL (276 * 1024)         // palettes: engine A at +0, B at +256 (1 KB each)
 #define HDS_G2D_T_PALSNAP (280 * 1024)     // BG palette snapshots, 128 texels each: engine A at +0, B at +24576 (192 each)
 #define HDS_G2D_PAL_SNAPS 192              // at most one per line
-// (328 * 1024 on: unused; the 3D lines have their own texture, hds_g2d_upload_3d)
+#define HDS_G2D_T_EXTSNAP (328 * 1024)     // BG ext. palette snapshots, 4 slots of 2048 texels each: engine A at +0, B at +32768
+#define HDS_G2D_EXT_SNAPS 4                // a frame with more goes to software
+#define HDS_G2D_T_OBJPALSNAP (392 * 1024)  // OBJ palette snapshots, 128 texels each: engine A at +0, B at +2048
+#define HDS_G2D_OBJPAL_SNAPS 16            // a frame with more goes to software
+// (396 * 1024 on: unused; the 3D lines have their own texture, hds_g2d_upload_3d)
 
 // Line table: a float texture 64 x 256 texels of 4 floats (engine A in
 // columns 0-31, B in 32-63; rows 0-191 are the lines).

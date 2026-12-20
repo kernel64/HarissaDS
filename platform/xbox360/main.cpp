@@ -18,11 +18,14 @@
 //
 // ini keys (game:\harissads.ini): rom=NAME (start that game directly, for
 // unattended tests), boot=bios|direct, layout=0 (stacked) | 1 (side by side)
-// | 2 (top large), frames=N (quit after N frames), input=FILE (scripted pad: the hdstest --input /
+// | 2 (top large) ... 6 (top screen only) | 7 (bottom screen only), frames=N (quit after N frames), input=FILE (scripted pad: the hdstest --input /
 // mdsoracle format, "FRAME[-LAST] KEY[+KEY] [touch X,Y]" per line, frames from the game's first;
 // replaces the pad while loaded, BACK still opens the menu; a name in game:\ or a full path),
 // unittests=1, perf=1 (log
-// the speed every 60 frames), savesize=BYTES, audioms=N, jit=1|0 (recompiler, default on),
+// the speed every 60 frames), savesize=BYTES, audioms=N, audiostretch=1|0 (below full
+// speed: the sound stretched with its pitch kept, default; 0: played slower), vsync=1|0|2 (pictures
+// change between two TV refreshes while the game holds full speed, default; 0 never: torn pictures
+// when the screen scrolls; 2 always, even when that slows the game; perf=1 counts them in "[swap]" lines), jit=1|0 (recompiler, default on),
 // trace=1 (per-frame hashes to game:\harissads_trace.txt), gxthread=1|0 (3D on its own
 // hardware thread, default on), gxcpu=N (that thread, default 2), gxthreads=1-3 (rasterizer
 // threads, default 3, same results; helpers on gxcpub=, default 5, gxcpuc=, default 3), gx2dthread=1|0 (2D engine B
@@ -61,7 +64,8 @@
 // gbaslot=rumble: the Rumble Pak in the GBA slot drives the pad's motors; ini gbaslot= in scripted runs).
 // Default chords with BACK: RB / LB quick save / load, RT swap screens, LT layout, Y screenshot
 // (game:\screenshots\), X rewind (held), A pause, B frame advance, D-pad down slow motion, D-pad up lid, START quit.
-// Screen (xb_screen.h, Settings): filter (sharp, smooth, sharp-bilinear, xBR, LCD grid, scanlines), DS colours,
+// Screen (xb_screen.h, Settings): filter (sharp, smooth, sharp-bilinear, xBR) and, over it, an effect (scanlines, LCD
+// grid; settings file filter= / effect=, the old filter=4 / 5 read as sharp pixels with that effect), DS colours,
 // LCD ghosting (Auto: flickering pixels only, for Mario Kart DS; or Off / All pixels / Flickering pixels), gap, whole-number scale, swapped screens; "High-resolution 3D" (next start, ini gpu3dscale=2):
 // the approximate GPU 3D mode at 2x with engine A composited at 512 x 384. Rewind (Settings, off by default):
 // a state every rewindframes= (6) frames in rewindmb= (48) MB. Audio interpolation (Settings, ini audiointerp=
@@ -77,6 +81,7 @@
 #include <string.h>
 
 #include "../../core/cheat/hds_ards.h"
+#include "../../core/cheat/hds_cheatfile.h"
 #include "../../core/common/hds_endian.h"
 #include "../../core/common/hds_hash.h"
 #include "../../core/common/hds_input_script.h"
@@ -101,6 +106,8 @@
 #include "../../core/jit/hds_jit.h"
 #include "../../core/common/hds_mem.h"
 #include "xb_audio.h"
+#include "xb_mic.h"
+#include "xb_lan.h"
 #include "xb_codemem.h"
 #include "xb_gpu2d.h"
 #include "xb_gpu3d.h"
@@ -108,9 +115,11 @@
 #include "xb_shcache.h"
 #include "xb_ui.h"
 #include "xb_lang.h"
+#include "xb_log.h"
 #include "xb_art.h"
 #include "xb_menu.h"
 #include "xb_update.h"
+#include "xb_net.h"
 
 static void log_mem(const char *name, const void *p)
 {
@@ -124,19 +133,9 @@ static void log_mem(const char *name, const void *p)
 
 int hds_ds_set_save(HdsDs *ds, u32 size, const u8 *data, u32 dataSize);
 
-static FILE *s_log = 0;
 static IDirect3DDevice9 *s_dev = 0;
 static HdsArdsList *s_cheats = 0;
 static HdsInputScript s_script;   // ini input=: scripted pad (count 0: the real pad)
-
-static void file_sink(int level, const char *line)
-{
-    (void)level;
-    if (!s_log) return;
-    fputs(line, s_log);
-    fputs("\n", s_log);   // text mode: written as CR LF
-    fflush(s_log);
-}
 
 // ---------------------------------------------------------------------------
 // ini
@@ -200,6 +199,18 @@ static u8 *load_file(const char *path, u32 *size)
     fclose(f);
     *size = (u32)n;
     return p;
+}
+
+// A text file as a zero-terminated string (malloc'd), or NULL.
+static char *load_text(const char *path)
+{
+    u32 n = 0;
+    char *text = (char *)load_file(path, &n), *t;
+    if (!text) return 0;
+    t = (char *)realloc(text, n + 1);
+    if (!t) { free(text); return 0; }
+    t[n] = 0;
+    return t;
 }
 
 static int has_ext(const char *name, const char *ext)
@@ -358,6 +369,8 @@ static int s_coverDl = 1;         // Settings "Download covers": missing box art
 static int s_browserTest;
 static int s_menuSet = -1;      // the frame set shown behind the menus (-1: the games list: the backdrop)
 static int s_menuTest = -1;
+static int s_screenTest;          // ini screentest=N (checks): every N DS frames the next screen filter + effect pair, logged
+static int s_screenTestN;         // (pairs shown so far; the settings file is not written)
 static u8 *s_key7;                 // a bios7.bin without bios9.bin: its KEY1 table only (hds_ds_set_key1_source)       // ini menutest=N: the in-game menu opens at DS frame N (checks, with menupad=)         // ini browsertest=N: the browser downloads all covers, moves down every 90 frames, quits after N
 
 #define MAX_GAMES 512
@@ -859,12 +872,14 @@ static void update_texture(IDirect3DTexture9 *tex, const u8 *rgb6)
     tex->UnlockRect(0);
 }
 
-#define LAYOUTS 6
+#define LAYOUTS 8
 static const char *s_layoutName[LAYOUTS] = { TRN("Stacked"), TRN("Side by side"), TRN("Top screen large"), TRN("Bottom screen large"),
-                                             TRN("Book (held left)"), TRN("Book (held right)") };
+                                             TRN("Book (held left)"), TRN("Book (held right)"),
+                                             TRN("Top screen only"), TRN("Bottom screen only") };
 
 // rot: quarter turns clockwise of both pictures (books: the DS held on its side, games such as
 // Brain Age or Hotel Dusk). Held left = turned counterclockwise: top screen on the left.
+// A width of 0: that screen is not shown (one-screen layouts; "Swap screens" shows the other one).
 struct Layout
 {
     float x[2], y[2], w[2], h[2];
@@ -885,6 +900,7 @@ static void make_layout(int mode, Layout *l)
     if (s_intScale)
         for (s = 0; s < 2; s++)
         {
+            if (l->w[s] <= 0) continue;
             // the largest whole scale that fits the rectangle, centred in it
             float pw = (l->rot & 1) ? 192.0f : 256.0f, ph = (l->rot & 1) ? 256.0f : 192.0f;
             float k = (float)(int)(l->w[s] / pw), kh = (float)(int)(l->h[s] / ph), cx = l->x[s] + l->w[s] / 2, cy = l->y[s] + l->h[s] / 2;
@@ -919,6 +935,14 @@ static void make_layout_base(int mode, Layout *l)
         l->x[first] = x0;
         l->x[first ^ 1] = x0 + w + gap;
     }
+    else if (mode == 6 || mode == 7)
+    {
+        // one screen, the full height (3.75x)
+        s = mode - 6;
+        l->w[s] = 960.0f; l->h[s] = 720.0f; l->x[s] = 160.0f; l->y[s] = 0;
+        s ^= 1;
+        l->w[s] = l->h[s] = l->x[s] = l->y[s] = 0;
+    }
     else if (mode == 3)
     {
         // bottom screen 3x on the left (touch games), top screen small on the right
@@ -951,7 +975,7 @@ static void make_layout_base(int mode, Layout *l)
     }
 }
 
-static int s_filter = XB_FILTER_SHARPSMOOTH;   // Settings: screen filter (xb_screen.h)
+static HdsScreenFx s_screen = { HDS_SCREEN_SHARPSMOOTH, HDS_SCREEN_FX_OFF };   // Settings: screen filter + effect (hds_screenfx.h)
 static int s_colours;          // Settings: DS screen colours
 // Settings: LCD ghosting (xb_screen.h XB_GHOST_*), -1 = automatic: flickering pixels for the games
 // known to show objects every other frame for transparency (ghost_auto), off for the others.
@@ -973,6 +997,11 @@ static int ghost_mode(void)
 // Rewind (Settings, off by default: a state every s_rewindEvery frames costs a few ms of the
 // emulation thread; the delta coding runs on a worker). ini rewindframes= (6), rewindmb= (48).
 static int s_rewindOn, s_rewindEvery = 6, s_rewindMb = 48;
+// Wireless (docs/WIRELESS_PLAN.md phase 2): 0 off, 1 other Xbox consoles on the local network (xb_lan). s_link: linked now.
+static int s_wireless;
+static HdsLink *s_link;
+static int s_linkPaused, s_linkShown;
+static int lan_refuse(void);   // (below, with the run loop)
 static int s_audioInterp;      // Settings: speaker output interpolation (hds_spu_set_interp), 0 off
 static const char *const s_interpName[3] = { TRN("Off (as the DS)"), TRN("Linear"), TRN("Cosine") };
 static int s_hires3d;          // Settings: 2x 3D (approximate GPU 3D mode at 512 x 384), from the next start
@@ -1026,14 +1055,140 @@ static void mic_apply(HdsDs *ds)
     else
         HDS_INFO("[mic] no clip (game:\\mic\\%.4s.wav or game:\\mic.wav): noise", code);
 }
+
+// ---- Real microphone (docs/MIC_PLAN.md): xb_mic captures 16 kHz from the Kinect / a headset / a USB microphone,
+// the core reads that stream by emulated time (hds_ds_mic_stream / hds_ds_mic_push). Source off (the default):
+// nothing captured, the core exactly as without it. Scripted runs (frames= / trace= / input=): off unless ini mic=.
+static XbMicConfig s_micCfg;   // Settings > Sound > Microphone (source, gain, noise gate, activation) + ini mic*=
+static int s_micRecSec;        // ini micrec=SECONDS: the processed stream of the run into game:\mic_capture.wav
+static int s_micListen;        // frames left before the game counts as not listening (60 after its last read)
+static u32 s_micFrames, s_micReadSum, s_micPushSum, s_micHeldFrames;
+static int s_micShownState = -1, s_micShownBackend = -1;   // what the last toast said
+static const char *const s_micSrcName[XB_MIC_SOURCES] = { TRN("Button only"), TRN("Kinect"), TRN("Headset"), TRN("USB microphone"), TRN("Automatic") };
+static const char *const s_micGateName[4] = { TRN("Off"), TRN("Low"), TRN("Medium"), TRN("High") };
+
+// "Ready (Kinect)", "Not connected", ... for the Settings page and the toasts
+static void mic_state_text(char *out, int size)
+{
+    static const char *const st[6] = { TRN("Only during a game"), TRN("Not connected"), TRN("Starting"), TRN("Ready"), TRN("Error"), TRN("Sign in a profile") };
+    XbMicStatus ms;
+    xb_mic_status(&ms);
+    if (ms.state == XB_MIC_ST_READY)
+    {
+        // XHV2 captures headsets, and the Kinect as its shared microphone when the source is the Kinect
+        const char *dev = ms.backend == XB_MIC_B_XMIC ? TR("USB microphone") :
+                          ms.backend == XB_MIC_B_NUI || ms.source == XB_MIC_KINECT ? TR("Kinect") : TR("Headset");
+        _snprintf(out, size - 1, "%s (%s)", TR("Ready"), dev);
+    }
+    else if (ms.state == XB_MIC_ST_UNSUPPORTED)
+        _snprintf(out, size - 1, TR("Not available on this dashboard (%d)"), xb_mic_dashboard());
+    else if (ms.state == XB_MIC_ST_ERROR)
+        _snprintf(out, size - 1, "%s (%08lX)", TR("Error"), (unsigned long)ms.hr);
+    else
+        _snprintf(out, size - 1, "%s", TR(st[ms.state >= 0 && ms.state < 6 ? ms.state : 1]));
+    out[size - 1] = 0;
+}
+
+// Capture on for this game when a source is chosen (and the core's stream with it); called at the game's start
+// and after the in-game menu (a changed setting).
+static void mic_game_start(HdsDs *ds)
+{
+    XbMicStatus ms;
+    int on = s_micCfg.source != XB_MIC_OFF;
+    xb_mic_status(&ms);
+    if (hds_ds_mic_stream(ds, on, XB_MIC_RATE) != 0)
+    {
+        HDS_WARN("[mic] no memory for the stream: microphone off");
+        on = 0;
+    }
+    if (on || ms.source != XB_MIC_OFF)
+    {
+        XbMicConfig c = s_micCfg;
+        if (!on) c.source = XB_MIC_OFF;
+        xb_mic_configure(&c);
+    }
+    if (on)
+    {
+        HDS_INFO("[mic] game: source %s, gain %+d dB, noise gate %d, %s, Kinect %s pipeline", xb_mic_source_name(s_micCfg.source),
+                 s_micCfg.gainDb, s_micCfg.gate, s_micCfg.talk ? "only while Talk is held" : "always on",
+                 s_micCfg.pipeline ? "speech" : "chat");
+        if (s_micRecSec > 0) xb_mic_record_start(s_micRecSec);
+    }
+    xb_mic_flush();
+    s_micListen = 0;
+}
+
+// Capture off when the game ends (nothing captured in the menus / the games list).
+static void mic_game_end(HdsDs *ds)
+{
+    XbMicStatus ms;
+    xb_mic_status(&ms);
+    if (ms.source != XB_MIC_OFF)
+    {
+        XbMicConfig c = s_micCfg;
+        c.source = XB_MIC_OFF;
+        xb_mic_record_stop();
+        xb_mic_configure(&c);
+        xb_mic_frame(0);   // (stops the backends now)
+    }
+    hds_ds_mic_stream(ds, 0, 0);
+}
+
+// Once a frame before the DS frame: device polling, then what was captured since the last frame into the core while
+// the game reads the microphone (dropped otherwise, and while paused or rewinding: no old sound later).
+static void mic_frame(HdsDs *ds, int talkHeld, int hold)
+{
+    static s16 buf[4096];
+    u32 reads, n = 0;
+    if (s_micCfg.source == XB_MIC_OFF) return;
+    xb_mic_frame(talkHeld);
+    reads = hds_ds_mic_take_reads(ds);
+    if (reads) s_micListen = 60;
+    else if (s_micListen > 0) s_micListen--;
+    if (hold || !s_micListen) xb_mic_flush();
+    else if ((n = xb_mic_read(buf, 4096)) != 0) hds_ds_mic_push(ds, buf, n);
+    {
+        // a device found / lost during the game (hot plug): say so once
+        XbMicStatus ms;
+        xb_mic_status(&ms);
+        if ((ms.state == XB_MIC_ST_READY || ms.state == XB_MIC_ST_ABSENT || ms.state == XB_MIC_ST_PROFILE || ms.state == XB_MIC_ST_ERROR ||
+             ms.state == XB_MIC_ST_UNSUPPORTED) &&
+            (ms.state != s_micShownState || ms.backend != s_micShownBackend))
+        {
+            char st[128], t[192];
+            mic_state_text(st, sizeof(st));
+            _snprintf(t, sizeof(t) - 1, TR("Microphone: %s"), st);
+            t[sizeof(t) - 1] = 0;
+            toast(t);
+            HDS_INFO("[mic] shown: %s", st);
+            s_micShownState = ms.state;
+            s_micShownBackend = ms.backend;
+        }
+    }
+    s_micReadSum += reads;
+    s_micPushSum += n;
+    if (s_micListen) s_micHeldFrames++;
+    if (++s_micFrames >= 600)
+    {
+        XbMicStatus ms;
+        u32 under = 0, skips = 0;
+        xb_mic_status(&ms);
+        hds_ds_mic_stats(ds, &under, &skips);
+        HDS_INFO("[mic] 600 frames: game listening %u, reads a frame %.1f, samples pushed a frame %.1f, stream underruns %u, skips %u; "
+                 "%s %s port %d, captured %u (dropped %u, clipped %u), peak %d, blows %u", s_micHeldFrames, s_micReadSum / 600.0,
+                 s_micPushSum / 600.0, under, skips, xb_mic_backend_name(ms.backend), xb_mic_state_name(ms.state), ms.port,
+                 ms.samples, ms.dropped, ms.clipped, ms.peak, ms.blows);
+        s_micFrames = s_micReadSum = s_micPushSum = s_micHeldFrames = 0;
+    }
+}
 static HdsRewind *s_rewind;
 
 // Both screens with the layout's rotation and the player's filter (xb_screen).
 static void draw_screens(const Layout *l, IDirect3DTexture9 *top, IDirect3DTexture9 *bottom)
 {
-    xb_screen_set(s_filter, s_colours, ghost_mode());
-    xb_screen_draw(top, 0, l->x[0], l->y[0], l->w[0], l->h[0], l->rot);
-    xb_screen_draw(bottom, 1, l->x[1], l->y[1], l->w[1], l->h[1], l->rot);
+    xb_screen_set(s_screen.filter, s_screen.effect, s_colours, ghost_mode());
+    if (l->w[0] > 0) xb_screen_draw(top, 0, l->x[0], l->y[0], l->w[0], l->h[0], l->rot);
+    if (l->w[1] > 0) xb_screen_draw(bottom, 1, l->x[1], l->y[1], l->w[1], l->h[1], l->rot);
 }
 
 // The stylus position (DS pixel x, y on the bottom screen) on the TV.
@@ -1206,6 +1361,7 @@ static int s_bench2d = -1, s_bench2dRuns;   // ini bench2d=, bench2druns=
 static int s_benchSpu = -1, s_benchSpuRuns;   // ini benchspu=, benchspuruns=
 static int s_benchGx = -1, s_benchGxRuns;     // ini gxbench=, gxbenchruns=
 static int s_jitProf;                         // ini jitprof=
+static int s_stateLoop, s_stateLoops, s_stateLoopN;   // ini stateloop=N,M: loadstate= loaded again every N frames, M times, unpaced
 static char s_loadState[64];                  // ini loadstate=
 static int s_spuCheck;                        // ini spucheck=
 static int s_gpu2d, s_gpu2dCheck, s_gpu2dLog;   // ini gpu2d=, gpu2dcheck=, gpu2dlog= (s_gpu2d: the path initialised)
@@ -1263,9 +1419,12 @@ static void settings_save(void)
     fprintf(f, "coverdl=%d\n", s_coverDl);
     fprintf(f, "updatecheck=%d\n", s_updateCheck ? 1 : 0);
     if (s_timingSet >= 0) fprintf(f, "timing=%s\n", s_timingSet ? "fast" : "exact");
-    fprintf(f, "language=%d\nnickname=%s\nbuttons=%s\nfilter=%d\ncolours=%d\nghost=%d\ngap=%d\nintscale=%d\nswap=%d\nvolume=%d\nstartscreen=%d\nrewind=%d\naudiointerp=%d\nmicwav=%d\nhires3d=%d\n",
-            s_lang, s_nick, s_btnLabel ? "label" : "position", s_filter, s_colours, s_ghost, s_gap, s_intScale, s_swap, s_volume, s_startScreen,
+    fprintf(f, "mic=%s\nmicgain=%d\nmicgate=%d\nmictalk=%d\nmicblow=%d\n", xb_mic_source_name(s_micCfg.source), s_micCfg.gainDb,
+            s_micCfg.gate, s_micCfg.talk, s_micCfg.blow);
+    fprintf(f, "language=%d\nnickname=%s\nbuttons=%s\nfilter=%d\neffect=%d\ncolours=%d\nghost=%d\ngap=%d\nintscale=%d\nswap=%d\nvolume=%d\nstartscreen=%d\nrewind=%d\naudiointerp=%d\nmicwav=%d\nhires3d=%d\n",
+            s_lang, s_nick, s_btnLabel ? "label" : "position", s_screen.filter, s_screen.effect, s_colours, s_ghost, s_gap, s_intScale, s_swap, s_volume, s_startScreen,
             s_rewindOn, s_audioInterp, s_micWav, s_hires3d);
+    fprintf(f, "wireless=%d\n", s_wireless);
     fclose(f);
 }
 
@@ -1290,8 +1449,13 @@ static void settings_load(void)
     if (ini_str_in(buf, "updatecheck", v, sizeof(v))) s_updateCheck = strtol(v, 0, 0) != 0;
     if (ini_str_in(buf, "nickname", v, sizeof(v))) { memcpy(s_nick, v, 10); s_nick[10] = 0; }
     if (ini_str_in(buf, "buttons", v, sizeof(v))) s_btnLabel = v[0] == 'l' || v[0] == 'L';
-    if (ini_str_in(buf, "screen", v, sizeof(v))) s_filter = v[0] == 's' && v[1] == 'h' ? XB_FILTER_SHARP : XB_FILTER_SMOOTH;   // before filter=
-    if (ini_str_in(buf, "filter", v, sizeof(v))) { s_filter = (int)strtol(v, 0, 0); if (s_filter < 0 || s_filter >= XB_FILTER_COUNT) s_filter = XB_FILTER_SHARPSMOOTH; }
+    {
+        // screen= (oldest), filter= (0.1.x: 4 / 5 = LCD grid / scanlines), effect=
+        char sv[24], fv[24], ev[24];
+        int hs = ini_str_in(buf, "screen", sv, sizeof(sv)), hf = ini_str_in(buf, "filter", fv, sizeof(fv));
+        int he = ini_str_in(buf, "effect", ev, sizeof(ev));
+        hds_screenfx_load(&s_screen, hs ? sv : NULL, hf ? fv : NULL, he ? ev : NULL);
+    }
     if (ini_str_in(buf, "colours", v, sizeof(v))) s_colours = strtol(v, 0, 0) != 0;
     if (ini_str_in(buf, "ghost", v, sizeof(v)))   // auto / off / all / flicker (numbers: 0 off, 1 all, 2 flicker)
     {
@@ -1304,12 +1468,18 @@ static void settings_load(void)
     if (ini_str_in(buf, "swap", v, sizeof(v))) s_swap = strtol(v, 0, 0) != 0;
     if (ini_str_in(buf, "startscreen", v, sizeof(v))) s_startScreen = strtol(v, 0, 0) != 0;
     if (ini_str_in(buf, "rewind", v, sizeof(v))) s_rewindOn = strtol(v, 0, 0) != 0;
+    if (ini_str_in(buf, "wireless", v, sizeof(v))) s_wireless = strtol(v, 0, 0) == 1;
     if (ini_str_in(buf, "micwav", v, sizeof(v))) s_micWav = strtol(v, 0, 0) != 0;
+    if (ini_str_in(buf, "mic", v, sizeof(v)) && xb_mic_source_from_name(v) >= 0) s_micCfg.source = xb_mic_source_from_name(v);
+    if (ini_str_in(buf, "micgain", v, sizeof(v))) s_micCfg.gainDb = (int)strtol(v, 0, 0);
+    if (ini_str_in(buf, "micgate", v, sizeof(v))) s_micCfg.gate = (int)strtol(v, 0, 0) & 3;
+    if (ini_str_in(buf, "mictalk", v, sizeof(v))) s_micCfg.talk = strtol(v, 0, 0) != 0;
+    if (ini_str_in(buf, "micblow", v, sizeof(v))) s_micCfg.blow = strtol(v, 0, 0) != 0;
     if (ini_str_in(buf, "hires3d", v, sizeof(v))) s_hires3d = strtol(v, 0, 0) != 0;
     if (ini_str_in(buf, "audiointerp", v, sizeof(v))) { s_audioInterp = (int)strtol(v, 0, 0); if (s_audioInterp < 0 || s_audioInterp > 2) s_audioInterp = 0; }
     if (ini_str_in(buf, "volume", v, sizeof(v))) { s_volume = (int)strtol(v, 0, 0); s_volume = s_volume < 0 ? 0 : s_volume > 100 ? 100 : s_volume; }
-    HDS_INFO("[settings] language %d, nickname \"%s\", buttons by %s, filter %s, colours %d, ghost %d, gap %d, intscale %d, swap %d, volume %d",
-             s_lang, s_nick, s_btnLabel ? "label" : "position", xb_screen_filter_name(s_filter), s_colours, s_ghost, s_gap, s_intScale, s_swap, s_volume);
+    HDS_INFO("[settings] language %d, nickname \"%s\", buttons by %s, filter %s, effect %s, colours %d, ghost %d, gap %d, intscale %d, swap %d, volume %d",
+             s_lang, s_nick, s_btnLabel ? "label" : "position", hds_screenfx_filter_name(s_screen.filter), hds_screenfx_effect_name(s_screen.effect), s_colours, s_ghost, s_gap, s_intScale, s_swap, s_volume);
     HDS_INFO("[settings] %s: layout %d, stats %d, slot %d, autostate %d, timing %d", settings_path(), s_layout, s_stats, s_slot,
              s_autoState, s_timingSet);
 }
@@ -1515,7 +1685,8 @@ static void update_offer(const char *version)
             if (!doneAt) doneAt = GetTickCount();
             else if (GetTickCount() - doneAt > 2000)
             {
-                if (s_log) fflush(s_log);
+                xb_log_flush();
+                xb_mic_shutdown();
                 UpdateRestart();   // returns only if the launch failed
                 doneAt = GetTickCount();
             }
@@ -1792,6 +1963,21 @@ static int load_state_file(HdsDs *ds, const char *name)
     return err;
 }
 
+// ini stateloop=: loadstate= again, read from the disk once.
+static int state_loop_load(HdsDs *ds)
+{
+    static u8 *buf;
+    static u32 size;
+    char path[96];
+    if (!buf)
+    {
+        _snprintf(path, sizeof(path) - 1, strchr(s_loadState, ':') ? "%s" : "game:\\%s", s_loadState);
+        path[sizeof(path) - 1] = 0;
+        buf = load_file(path, &size);
+    }
+    return !buf || hds_state_load(ds, buf, size) != 0;
+}
+
 // Loads `slot`'s state. Returns 0 when loaded.
 static int load_state_slot(HdsDs *ds, int slot)
 {
@@ -1821,20 +2007,21 @@ static int load_state_slot(HdsDs *ds, int slot)
 
 static void load_state(HdsDs *ds) { load_state_slot(ds, s_slot); }
 
-// ---- Cheats: game:\cheats\<GAMECODE>.txt, Action Replay DS lines ("XXXXXXXX YYYYYYYY"); any
-// other non-empty line ("[Infinite lives]", "# Max money", "Moon jump") names the codes after it.
-// Each named cheat is turned on or off in the in-game menu; the ones turned off are kept in
-// game:\cheats\<GAMECODE>.cfg ("off=N,N,..."). Without that file every cheat is on (as before).
+// ---- Cheats: Action Replay DS codes, named cheats (core/cheat/hds_cheatfile.h). The file is
+// game:\cheats\<GAMECODE>.txt, or one with the ROM's file name (hds_cheat_file_rank); a folder named
+// "cheat" is read too. Each named cheat is turned on or off in the in-game menu; the ones turned off are
+// kept in game:\cheats\<GAMECODE>.cfg ("off=N,N,..."). Without that file every cheat is on (as before).
 #define MAX_CHEATS 256
 struct Cheat
 {
-    char name[56];
+    char name[HDS_CHEAT_NAME];
     int first, count;   // code lines in s_cheatAll
     int on;
 };
 static HdsArdsList *s_cheatAll;   // every code line of the file
 static Cheat s_cheat[MAX_CHEATS];
 static int s_nCheats;
+static char s_cheatFile[MAX_PATH];   // the file found for the game running, "" when there is none
 
 static void cheats_build(void)
 {
@@ -1871,92 +2058,96 @@ static void cheats_save_cfg(const HdsDs *ds)
     fclose(f);
 }
 
-static void cheats_load(const HdsDs *ds)
+// The best file for this game in game:\cheats, else in game:\cheat ("" when none has its name).
+static void cheats_find(const char *gameCode, const char *romFile)
 {
-    char path[64];
-    u32 n = 0;
-    char *text, *line, *next;
+    static const char *const dir[2] = { "game:\\cheats", "game:\\cheat" };
+    int d;
+    s_cheatFile[0] = 0;
+    for (d = 0; d < 2 && !s_cheatFile[0]; d++)
+    {
+        WIN32_FIND_DATA fd;
+        HANDLE h;
+        char pat[40];
+        int best = 0;
+        _snprintf(pat, sizeof(pat) - 1, "%s\\*", dir[d]);
+        pat[sizeof(pat) - 1] = 0;
+        h = FindFirstFile(pat, &fd);
+        if (h == INVALID_HANDLE_VALUE) continue;
+        do
+        {
+            int r = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ? 0 : hds_cheat_file_rank(fd.cFileName, gameCode, romFile);
+            if (r <= best) continue;
+            best = r;
+            _snprintf(s_cheatFile, sizeof(s_cheatFile) - 1, "%s\\%s", dir[d], fd.cFileName);
+            s_cheatFile[sizeof(s_cheatFile) - 1] = 0;
+        } while (FindNextFile(h, &fd));
+        FindClose(h);
+    }
+}
+
+static void cheats_load(const HdsDs *ds, const char *romPath)
+{
+    static HdsCheat found[MAX_CHEATS];
+    const char *romFile = strrchr(romPath, '\\');
+    char code[5], *text;
+    int i;
     if (!s_cheats) s_cheats = (HdsArdsList *)calloc(1, sizeof(HdsArdsList));
     if (!s_cheatAll) s_cheatAll = (HdsArdsList *)calloc(1, sizeof(HdsArdsList));
     s_nCheats = 0;
+    s_cheatFile[0] = 0;
     if (!s_cheats || !s_cheatAll) return;
     memset(s_cheats, 0, sizeof(HdsArdsList));
     memset(s_cheatAll, 0, sizeof(HdsArdsList));
-    _snprintf(path, sizeof(path) - 1, "game:\\cheats\\%.4s.txt", ds->cart.header.gameCode);
-    path[sizeof(path) - 1] = 0;
-    text = (char *)load_file(path, &n);
+    memcpy(code, ds->cart.header.gameCode, 4);
+    code[4] = 0;
+    cheats_find(code, romFile ? romFile + 1 : romPath);
+    if (!s_cheatFile[0]) return;
+    text = load_text(s_cheatFile);
     if (!text) return;
-    text = (char *)realloc(text, n + 1);
-    if (!text) return;
-    text[n] = 0;
-    for (line = text; line && *line; line = next)
-    {
-        int before = s_cheatAll->count;
-        char *e;
-        next = strchr(line, '\n');
-        if (next) *next++ = 0;
-        if ((e = strchr(line, '\r')) != 0) *e = 0;
-        hds_ards_parse(s_cheatAll, line);
-        if (s_cheatAll->count > before)
-        {
-            if (!s_nCheats || s_cheat[s_nCheats - 1].first + s_cheat[s_nCheats - 1].count != before)
-            {
-                // codes without a name line before them
-                if (s_nCheats == MAX_CHEATS) break;
-                memset(&s_cheat[s_nCheats], 0, sizeof(Cheat));
-                _snprintf(s_cheat[s_nCheats].name, sizeof(s_cheat[0].name) - 1, TR("Codes %d"), s_nCheats + 1);
-                s_cheat[s_nCheats].first = before;
-                s_nCheats++;
-            }
-            s_cheat[s_nCheats - 1].count += s_cheatAll->count - before;
-        }
-        else
-        {
-            // a name: trimmed of spaces, brackets and comment marks
-            char *b = line;
-            int k;
-            while (*b == ' ' || *b == '\t' || *b == '[' || *b == '#' || *b == ';') b++;
-            k = (int)strlen(b);
-            while (k > 0 && (b[k - 1] == ' ' || b[k - 1] == '\t' || b[k - 1] == ']')) b[--k] = 0;
-            if (!k) continue;
-            if (s_nCheats && !s_cheat[s_nCheats - 1].count) s_nCheats--;   // a name without codes: replaced
-            if (s_nCheats == MAX_CHEATS) break;
-            memset(&s_cheat[s_nCheats], 0, sizeof(Cheat));
-            _snprintf(s_cheat[s_nCheats].name, sizeof(s_cheat[0].name) - 1, "%s", b);
-            s_cheat[s_nCheats].first = s_cheatAll->count;
-            s_nCheats++;
-        }
-    }
-    if (s_nCheats && !s_cheat[s_nCheats - 1].count) s_nCheats--;
+    s_nCheats = hds_cheat_parse(text, s_cheatAll, found, MAX_CHEATS);
     free(text);
+    for (i = 0; i < s_nCheats; i++)
     {
-        int i;
-        char v[600];
-        u32 cn = 0;
-        char *cfg;
-        for (i = 0; i < s_nCheats; i++) s_cheat[i].on = 1;
+        strcpy(s_cheat[i].name, found[i].name);
+        if (!found[i].name[0]) _snprintf(s_cheat[i].name, sizeof(s_cheat[0].name) - 1, TR("Codes %d"), i + 1);
+        s_cheat[i].name[sizeof(s_cheat[0].name) - 1] = 0;
+        s_cheat[i].first = found[i].first;
+        s_cheat[i].count = found[i].count;
+        s_cheat[i].on = 1;
+    }
+    {
+        char v[600], *cfg;
         cheats_cfg_path(ds, v, sizeof(v));
-        cfg = (char *)load_file(v, &cn);
-        if (cfg && (cfg = (char *)realloc(cfg, cn + 1)) != 0)
+        cfg = load_text(v);
+        if (cfg && ini_str_in(cfg, "off", v, sizeof(v)))
         {
-            cfg[cn] = 0;
-            if (ini_str_in(cfg, "off", v, sizeof(v)))
+            char *p = v;
+            while (*p)
             {
-                char *p = v;
-                while (*p)
-                {
-                    char *end;
-                    long k = strtol(p, &end, 10);
-                    if (end == p) { p++; continue; }
-                    if (k >= 0 && k < s_nCheats) s_cheat[k].on = 0;
-                    p = end;
-                }
+                char *end;
+                long k = strtol(p, &end, 10);
+                if (end == p) { p++; continue; }
+                if (k >= 0 && k < s_nCheats) s_cheat[k].on = 0;
+                p = end;
             }
         }
         free(cfg);
     }
     cheats_build();
-    HDS_INFO("[cheats] %s: %d cheats, %d code lines, %d on", path, s_nCheats, s_cheatAll->count, s_cheats->count);
+    HDS_INFO("[cheats] %s: %d cheats, %d code lines, %d on", s_cheatFile, s_nCheats, s_cheatAll->count, s_cheats->count);
+    if (s_nCheats)
+    {
+        // said at the start, so a file in the wrong place or with another name is noticed
+        char t[96], v[64];
+        int on = 0;
+        for (i = 0; i < s_nCheats; i++) on += s_cheat[i].on;
+        _snprintf(v, sizeof(v) - 1, TR("%d of %d on"), on, s_nCheats);
+        v[sizeof(v) - 1] = 0;
+        _snprintf(t, sizeof(t) - 1, "%s: %s", TR("Cheats"), v);
+        t[sizeof(t) - 1] = 0;
+        toast(t);
+    }
 }
 
 // The cheats list (in-game menu "Cheats"): A turns the selected one on or off, B goes back.
@@ -1967,7 +2158,18 @@ static void cheats_menu(const HdsDs *ds, int set)
     s_menuSet = set;
     if (!s_nCheats)
     {
-        message_box(TR("Cheats"), TR("No cheats for this game.\nPut Action Replay codes in\ngame:\\cheats\\<GAME CODE>.txt"));
+        char text[512];
+        if (s_cheatFile[0]) _snprintf(text, sizeof(text) - 1, TR("No Action Replay codes in\n%s"), s_cheatFile);
+        else
+        {
+            // the file's name with this game's code in the place of "<GAME CODE>"
+            const char *t = TR("No cheats for this game.\nPut Action Replay codes in\ngame:\\cheats\\<GAME CODE>.txt");
+            const char *lt = strchr(t, '<'), *gt = lt ? strchr(lt, '>') : 0;
+            if (gt) _snprintf(text, sizeof(text) - 1, "%.*s%.4s%s", (int)(lt - t), t, ds->cart.header.gameCode, gt + 1);
+            else _snprintf(text, sizeof(text) - 1, "%s", t);
+        }
+        text[sizeof(text) - 1] = 0;
+        message_box(TR("Cheats"), text);
         return;
     }
     UiInputInit(&s_input);
@@ -2268,7 +2470,7 @@ struct Stats
     char badge[96], line[5][160];
 };
 static Stats s_st;
-static const char *s_timingName[2] = { TRN("Exact"), TRN("Fast") };
+static const char *s_timingName[2] = { TRN("Exact (can be slow)"), TRN("Recommended mode") };
 
 // Timing mode (ini timing=, the in-game menu's "Timing"): exact = the reference model (with the
 // ini's own gxquantum= / gxinstant= / slicecap=, all off by default); fast = geometry commands take
@@ -2310,7 +2512,7 @@ static void stats_frame(double emuMs, const Layout *l, int jit)
         _snprintf(s_st.line[1], 159, TR("CPU  %.1f ms a frame  %.0f %%  %s"), emu, emu * 100.0 / (1000.0 / 59.8261), jit ? "JIT" : TR("interpreter"));
         _snprintf(s_st.line[2], 159, TR("RAM  %u / %u MB"), (unsigned)((ms.dwTotalPhys - ms.dwAvailPhys) >> 20), (unsigned)(ms.dwTotalPhys >> 20));
         _snprintf(s_st.line[3], 159, TR("Video  %ux%u%s %.0f Hz   DS %.0fx%.0f"), (unsigned)vm.dwDisplayWidth, (unsigned)vm.dwDisplayHeight,
-                  vm.fIsInterlaced ? "i" : "p", (double)vm.RefreshRate, (double)l->w[0], (double)l->h[0]);
+                  vm.fIsInterlaced ? "i" : "p", (double)vm.RefreshRate, (double)(l->w[0] > 0 ? l->w[0] : l->w[1]), (double)(l->w[0] > 0 ? l->h[0] : l->h[1]));
         _snprintf(s_st.line[4], 159, TR("3D %s   2D %s   timing %s"), s_gpu3d ? "GPU" : TR("software"), s_gpu2d ? "GPU" : TR("software"), s_timing ? TR("fast") : TR("exact"));
         s_st.badge[sizeof(s_st.badge) - 1] = 0;
         for (i = 0; i < 5; i++) s_st.line[i][159] = 0;
@@ -2493,17 +2695,43 @@ static void start_screen(const HdsDs *ds, const char *path)
 
 // The Settings screen (in-game menu): the player's choices, kept in the settings file.
 // show > 0: displayed that many frames without input, then closed (uitest=).
-enum { ST_MAIN, ST_PICTURE, ST_SOUND, ST_EMU, ST_IFACE, ST_CONSOLE };
+enum { ST_MAIN, ST_PICTURE, ST_SOUND, ST_EMU, ST_IFACE, ST_CONSOLE, ST_MIC };
 enum
 {
     S_LANGUAGE = 1, S_PICTURE, S_SOUND, S_EMU, S_IFACE, S_CONSOLE, S_CONTROLS, S_BACK,
-    S_LAYOUT, S_FILTER, S_COLOURS, S_GHOST, S_GAP, S_INTSCALE, S_HIRES, S_VOLUME, S_INTERP, S_MIC,
-    S_TIMING, S_AUTO, S_REWIND, S_STATS, S_START, S_COVERS, S_COVERS_ALL, S_UPDATES, S_LANG, S_NICK
+    S_LAYOUT, S_FILTER, S_EFFECT, S_COLOURS, S_GHOST, S_GAP, S_INTSCALE, S_HIRES, S_VOLUME, S_INTERP, S_MIC,
+    S_TIMING, S_AUTO, S_REWIND, S_STATS, S_START, S_COVERS, S_COVERS_ALL, S_UPDATES, S_LANG, S_NICK,
+    S_MIC_SRC, S_MIC_STATE, S_MIC_BTN, S_MIC_TALK, S_MIC_GAIN, S_MIC_GATE, S_MIC_BLOW, S_MIC_LEVEL, S_WIRELESS
 };
+
+// The Microphone page captures (when a source is chosen) so its level meter moves, also from the games list;
+// what it captures goes nowhere. Leaving it: capture off outside a game (a game restarts it: mic_game_start).
+static void mic_page_enter(void)
+{
+    xb_mic_configure(&s_micCfg);
+    xb_mic_frame(0);
+}
+
+static void mic_page_frame(void)
+{
+    static s16 sink[2048];
+    if (s_micCfg.source == XB_MIC_OFF) return;
+    xb_mic_frame(0);
+    while (xb_mic_read(sink, 2048) == 2048) {}
+}
+
+static void mic_page_leave(HdsDs *ds)
+{
+    XbMicConfig c = s_micCfg;
+    if (ds) return;   // (the in-game menu: mic_game_start after it)
+    c.source = XB_MIC_OFF;
+    xb_mic_configure(&c);
+    xb_mic_frame(0);
+}
 
 static void settings_page(UiMenu *m, const HdsDs *ds, int page, int sel)
 {
-    static const char *const title[6] = { TRN("Settings"), TRN("Picture"), TRN("Sound"), TRN("Emulation"), TRN("Interface"), TRN("DS console") };
+    static const char *const title[7] = { TRN("Settings"), TRN("Picture"), TRN("Sound"), TRN("Emulation"), TRN("Interface"), TRN("DS console"), TRN("Microphone") };
     char v[96];
     UiMenuClear(m, TR(title[page]), page == ST_MAIN ? TR("A:Select|B:Back") : TR("A / DPAD:Change|B:Back"));
     switch (page)
@@ -2522,7 +2750,8 @@ static void settings_page(UiMenu *m, const HdsDs *ds, int page, int sel)
         break;
     case ST_PICTURE:
         UiMenuAdd(m, S_LAYOUT, TR("Screen layout"), UiChev(TR(s_layoutName[s_layout])));
-        UiMenuAdd(m, S_FILTER, TR("Screen filter"), UiChev(TR(xb_screen_filter_name(s_filter))));
+        UiMenuAdd(m, S_FILTER, TR("Screen filter"), UiChev(TR(hds_screenfx_filter_name(s_screen.filter))));
+        UiMenuAdd(m, S_EFFECT, TR("Screen effect"), UiChev(TR(hds_screenfx_effect_name(s_screen.effect))));
         UiMenuAdd(m, S_COLOURS, TR("DS screen colours"), UiChev(s_colours ? TR("On") : TR("Off")));
         if (s_ghost < 0) _snprintf(v, sizeof(v) - 1, TR("Auto (%s)"), TR(s_ghostName[ghost_mode() + 1]));
         else _snprintf(v, sizeof(v) - 1, "%s", TR(s_ghostName[s_ghost + 1]));
@@ -2541,8 +2770,43 @@ static void settings_page(UiMenu *m, const HdsDs *ds, int page, int sel)
         v[sizeof(v) - 1] = 0;
         UiMenuAdd(m, S_VOLUME, TR("Volume"), UiChev(v));
         UiMenuAdd(m, S_INTERP, TR("Audio interpolation"), UiChev(TR(s_interpName[s_audioInterp])));
-        UiMenuAdd(m, S_MIC, TR("Microphone"), UiChev(!s_micWav ? TR("Noise (blowing)") : s_micWavLoaded ? TR("WAV clip") : TR("WAV clip (none found)")));
+        UiMenuAdd(m, S_MIC, TR("Microphone"), UiOpens(TR(s_micSrcName[s_micCfg.source])));
         break;
+    case ST_MIC:
+    {
+        // the real microphone (docs/MIC_PLAN.md): source and its state, the button's sound, activation, gain, gate, level
+        XbMicStatus ms;
+        int i, bars;
+        xb_mic_status(&ms);
+        UiMenuAdd(m, S_MIC_SRC, TR("Source"), UiChev(TR(s_micSrcName[s_micCfg.source])));
+        if (s_micCfg.source != XB_MIC_OFF)
+        {
+            mic_state_text(v, sizeof(v));
+            UiMenuAdd(m, S_MIC_STATE, TR("Status"), v);
+        }
+        UiMenuAdd(m, S_MIC_BTN, TR("Button sound"), UiChev(!s_micWav ? TR("Noise (blowing)") : s_micWavLoaded ? TR("WAV clip") : TR("WAV clip (none found)")));
+        if (s_micCfg.source != XB_MIC_OFF)
+        {
+            UiMenuAdd(m, S_MIC_TALK, TR("Activation"), UiChev(s_micCfg.talk ? TR("While Talk is held") : TR("Always on")));
+            _snprintf(v, sizeof(v) - 1, "%+d dB", s_micCfg.gainDb);
+            v[sizeof(v) - 1] = 0;
+            UiMenuAdd(m, S_MIC_GAIN, TR("Gain"), UiChev(v));
+            UiMenuAdd(m, S_MIC_GATE, TR("Noise gate"), UiChev(TR(s_micGateName[s_micCfg.gate & 3])));
+            UiMenuAdd(m, S_MIC_BLOW, TR("Blow detection"), UiChev(s_micCfg.blow ? TR("On") : TR("Off")));
+            // level: 20 bars over -60 .. 0 dBFS (3 dB a bar)
+            bars = 0;
+            if (ms.peak > 0)
+            {
+                double db = 20.0 * log10((double)ms.peak / 32768.0);
+                bars = (int)((db + 60.0) / 3.0);
+                bars = bars < 0 ? 0 : bars > 20 ? 20 : bars;
+            }
+            for (i = 0; i < 20; i++) v[i] = i < bars ? '|' : '.';
+            v[20] = 0;
+            UiMenuAdd(m, S_MIC_LEVEL, TR("Level"), v);
+        }
+        break;
+    }
     case ST_EMU:
         UiMenuAdd(m, S_TIMING, TR("Timing"), UiChev(TR(s_timingName[s_timing])));
         UiMenuAdd(m, S_AUTO, TR("Auto state"), UiChev(s_autoState ? TR("On") : TR("Off")));
@@ -2558,6 +2822,7 @@ static void settings_page(UiMenu *m, const HdsDs *ds, int page, int sel)
     default:
         UiMenuAdd(m, S_LANG, TR("DS language"), UiChev(TR(s_langName[s_lang + 1])));
         UiMenuAdd(m, S_NICK, TR("Player name"), UiOpens(s_nick[0] ? s_nick : TR("From the firmware")));
+        UiMenuAdd(m, S_WIRELESS, TR("Wireless"), UiChev(s_wireless ? TR("Xbox consoles on my network") : TR("Off")));
         break;
     }
     UiMenuAdd(m, S_BACK, TR("Back"), NULL);
@@ -2571,7 +2836,8 @@ static int settings_change(HdsDs *ds, int id, int step, int a, int *boot)
     switch (id)
     {
     case S_LAYOUT: s_layout = (s_layout + LAYOUTS + step) % LAYOUTS; break;
-    case S_FILTER: s_filter = (s_filter + XB_FILTER_COUNT + step) % XB_FILTER_COUNT; break;
+    case S_FILTER: s_screen.filter = hds_screenfx_next_filter(s_screen.filter, step); break;
+    case S_EFFECT: s_screen.effect = hds_screenfx_next_effect(s_screen.effect, step); break;
     case S_COLOURS: s_colours ^= 1; break;
     case S_GHOST: s_ghost = (s_ghost + 1 + 4 + step) % 4 - 1; break;
     case S_GAP: s_gap = (s_gap + 112 + step * 16) % 112; break;
@@ -2585,6 +2851,11 @@ static int settings_change(HdsDs *ds, int id, int step, int a, int *boot)
         break;
     case S_AUTO: s_autoState ^= 1; break;
     case S_REWIND: s_rewindOn ^= 1; break;
+    case S_WIRELESS:
+        s_wireless ^= 1;
+        if (s_wireless) xb_lan_start();
+        if (ds) toast(TR("Wireless: applies at the next start"));
+        break;
     case S_START: s_startScreen ^= 1; break;
     case S_VOLUME:
         s_volume += step * 10;
@@ -2593,10 +2864,24 @@ static int settings_change(HdsDs *ds, int id, int step, int a, int *boot)
         xb_audio_set_volume(s_volume);
         break;
     case S_INTERP: s_audioInterp = (s_audioInterp + 3 + step) % 3; hds_spu_set_interp(s_audioInterp); break;
-    case S_MIC:
+    case S_MIC_BTN:
         s_micWav ^= 1;
         if (ds) mic_apply(ds);
         break;
+    case S_MIC_SRC:
+        s_micCfg.source = (s_micCfg.source + XB_MIC_SOURCES + step) % XB_MIC_SOURCES;
+        xb_mic_configure(&s_micCfg);   // (capture for the level meter while the page is open)
+        s_micShownState = s_micShownBackend = -1;
+        break;
+    case S_MIC_TALK: s_micCfg.talk ^= 1; xb_mic_configure(&s_micCfg); break;
+    case S_MIC_GAIN:
+        s_micCfg.gainDb += step * 3;
+        if (a && s_micCfg.gainDb > 36) s_micCfg.gainDb = -12;
+        s_micCfg.gainDb = s_micCfg.gainDb < -12 ? -12 : s_micCfg.gainDb > 36 ? 36 : s_micCfg.gainDb;
+        xb_mic_configure(&s_micCfg);
+        break;
+    case S_MIC_BLOW: s_micCfg.blow ^= 1; xb_mic_configure(&s_micCfg); break;
+    case S_MIC_GATE: s_micCfg.gate = (s_micCfg.gate + 4 + step) % 4; xb_mic_configure(&s_micCfg); break;
     case S_COVERS: s_coverDl ^= 1; ArtSetNetwork(s_coverDl); break;
     case S_UPDATES: s_updateCheck = !s_updateCheck; break;
     case S_LANG: s_lang = (s_lang + 1 + 7 + step) % 7 - 1; *boot = 1; break;
@@ -2624,6 +2909,14 @@ static void settings_menu(HdsDs *ds, int set, int show)
         if ((b & (XINPUT_GAMEPAD_B | XINPUT_GAMEPAD_BACK)) || ((b & XINPUT_GAMEPAD_A) && id == S_BACK))
         {
             if (page == ST_MAIN) break;
+            if (page == ST_MIC)
+            {
+                // back to Sound, on the Microphone row; capture off again outside a game
+                mic_page_leave(ds);
+                page = ST_SOUND;
+                settings_page(&m, ds, page, 2);
+                continue;
+            }
             // back to the main page, on the row that opened the page
             page = ST_MAIN;
             settings_page(&m, ds, page, mainSel);
@@ -2635,6 +2928,13 @@ static void settings_menu(HdsDs *ds, int set, int show)
             {
                 page = ST_PICTURE + (id - S_PICTURE);
                 mainSel = m.sel;
+                settings_page(&m, ds, page, 0);
+                continue;
+            }
+            if (id == S_MIC)
+            {
+                page = ST_MIC;
+                mic_page_enter();
                 settings_page(&m, ds, page, 0);
                 continue;
             }
@@ -2679,11 +2979,13 @@ static void settings_menu(HdsDs *ds, int set, int show)
             if (settings_change(ds, id, lr ? lr : 1, !lr, &boot)) dirty = 1;
             if (boot && !wasBoot && ds) toast(TR("Language and name apply when the game restarts (menu: Reset)"));
         }
+        if (page == ST_MIC) mic_page_frame();
         settings_page(&m, ds, page, m.sel);
         menu_begin();
         UiMenuDraw(&m);
         menu_end();
     }
+    if (page == ST_MIC) mic_page_leave(ds);
     s_menuSet = keepSet;
     if (dirty) settings_save();
 }
@@ -2786,7 +3088,7 @@ static int game_menu(HdsDs *ds, int set)
             {
             case M_RESUME: r = 0; break;
             case M_SAVE: save_state(ds); r = 0; break;
-            case M_LOAD: if (!load_state_slot(ds, s_slot)) r = 0; break;
+            case M_LOAD: if (!lan_refuse() && !load_state_slot(ds, s_slot)) r = 0; break;
             case M_CHEATS: cheats_menu(ds, set); s_menuSet = set; UiInputInit(&s_input); break;
             case M_LID: s_lid ^= 1; r = 0; break;   // back to the game: it sees the lid move
             case M_SETTINGS: settings_menu(ds, set, 0); UiInputInit(&s_input); break;
@@ -2922,7 +3224,165 @@ static int rewind_push(HdsDs *ds)
     return 1;
 }
 
+static int run_game_loop(HdsDs *ds, int direct);
+
+// ---- Wireless (xb_lan): a link to another console, taken when one connects, dropped when it breaks
+static void lan_idle(void)   // paused, or in a menu: the other console waits for nothing from this one
+{
+    if (!s_link) return;
+    if (!s_linkPaused) { hds_link_pause(s_link, 1); s_linkPaused = 1; }
+    hds_link_idle(s_link);
+}
+static void lan_close(HdsDs *ds, const char *why)
+{
+    if (!s_link) return;
+    HDS_INFO("[lan] link over: %s", why);
+    hds_ds_set_air(ds, 0);
+    xb_lan_drop(s_link);
+    s_link = 0;
+}
+static void lan_frame(HdsDs *ds)   // before each DS frame
+{
+    const char *why;
+    if (!s_wireless) return;
+    xb_lan_frame();
+    if (!s_link)
+    {
+        s_link = xb_lan_take();
+        if (s_link && hds_ds_set_air(ds, hds_link_air(s_link))) { xb_lan_drop(s_link); s_link = 0; }
+        s_linkShown = s_linkPaused = 0;
+        return;
+    }
+    if (s_linkPaused) { hds_link_pause(s_link, 0); s_linkPaused = 0; }
+    switch (hds_link_state(s_link, &why))
+    {
+    case 1:
+        if (!s_linkShown)
+        {
+            char t[96];
+            _snprintf(t, sizeof(t) - 1, TR("Linked to %s"), hds_link_peer(s_link)->name);
+            t[sizeof(t) - 1] = 0;
+            toast(t);
+            s_linkShown = 1;
+        }
+        break;
+    case -1:
+        lan_close(ds, why);
+        toast(TR("Wireless link lost"));
+        break;
+    }
+}
+static void lan_game_start(HdsDs *ds)
+{
+    char game[16];
+    if (!s_wireless) return;
+    memset(game, 0, sizeof(game));
+    memcpy(game, ds->cart.header.gameCode, 4);
+    game[4] = ' ';
+    memcpy(game + 5, ds->cart.header.title, 10);
+    xb_lan_game(game, s_nick[0] ? s_nick : "Xbox 360");
+    UiSetIdleHook(lan_idle);
+}
+static void lan_game_end(HdsDs *ds)
+{
+    if (!s_wireless) return;
+    lan_close(ds, "the game ended");
+    xb_lan_game(0, 0);
+    UiSetIdleHook(0);
+}
+// Things that would break a link (a save state, rewind, fast forward): refused while linked, with a message
+static int lan_refuse(void)
+{
+    if (!s_link) return 0;
+    toast(TR("Not while linked to another console"));
+    return 1;
+}
+
 static int run_game(HdsDs *ds, int direct)
+{
+    int r;
+    s_micShownState = s_micShownBackend = -1;   // (the device's state shown once at the start)
+    mic_game_start(ds);
+    lan_game_start(ds);
+    r = run_game_loop(ds, direct);
+    lan_game_end(ds);
+    mic_game_end(ds);
+    return r;
+}
+
+// ---- V-Sync. The sound queue paces the game, so a Present may fall anywhere in the TV's scan: shown at once, the
+// picture is torn (seen on Sonic Rush's scrolling levels). While the queue is full the swap waits for the refresh (a TV
+// at 59.94 Hz is faster than the DS's 59.83: nothing is lost). Below full speed the queue stays near two thirds of its
+// target (xb_audio): the swaps are then immediate again, as a wait for the refresh could cost a whole one a frame.
+static int s_vsync = 1;         // ini vsync=
+static int s_vsyncHeld;         // the game holds full speed
+static volatile u32 s_swaps, s_swapTorn, s_swapGap[3];   // since the last report; gap in refreshes: 0, 1, 2+
+static DWORD s_swapLastVb;
+
+// ---- GPU hang ----
+// D3D finds a GPU that made no progress for 5 s: it calls this once a line of its report (registers, the command it
+// stopped at), then with NULL, and every later wait returns at once. Without a callback it only traps and goes on blind.
+// Only a cold boot brings the GPU back: the run loop saves and leaves. Whichever thread waits makes the call.
+static volatile LONG s_gpuHung;
+static int s_gpuHangTest = -1;   // ini gpuhangtest=N: the report and the way out tried at frame N, without a hang
+
+int xb_gpu_hung(void) { return s_gpuHung != 0; }
+
+static void WINAPI gpu_hang_line(const char *text)
+{
+    char b[400];
+    size_t n;
+    InterlockedExchange(&s_gpuHung, 1);
+    if (!text)
+    {
+        HDS_ERROR("[gpuhang] end of the report");
+        return;
+    }
+    n = strlen(text);
+    if (n > sizeof(b) - 1) n = sizeof(b) - 1;
+    memcpy(b, text, n);
+    while (n && (b[n - 1] == '\n' || b[n - 1] == '\r')) n--;
+    b[n] = 0;
+    if (n) HDS_ERROR("[gpuhang] %s", b);   // (an error line is on the disk when this returns)
+    if (strstr(b, "GPU fence")) xb_gpu3d_log_aa_fences();
+}
+
+// The GPU finished a frame (interrupt context: integers only)
+static void WINAPI swap_callback(D3DSWAPDATA *d)
+{
+    DWORD gap = d->SwapVBlank - s_swapLastVb;
+    s_swapLastVb = d->SwapVBlank;
+    s_swaps++;
+    if (d->SwapVBlank == d->LastVBlank && d->PercentScanned > 0) s_swapTorn++;
+    s_swapGap[gap > 2 ? 2 : gap]++;
+}
+
+// Before a game picture's Present
+static void vsync_begin(int fast)
+{
+    static int refresh;
+    int q = xb_audio_queued_ms(), target = xb_audio_target_ms(), on;
+    if (!refresh)
+    {
+        XVIDEO_MODE vm;
+        ZeroMemory(&vm, sizeof(vm));
+        XGetVideoMode(&vm);
+        refresh = (int)(vm.RefreshRate + 0.5f);
+        HDS_INFO("[main] display %d Hz, vsync=%d", refresh, s_vsync);
+    }
+    if (q >= target) s_vsyncHeld = 1;
+    else if (q < target * 3 / 4) s_vsyncHeld = 0;
+    on = s_vsync == 2 || (s_vsync && s_vsyncHeld && !fast && refresh >= 59);   // (50 Hz: slower than the DS)
+    s_dev->SetRenderState(D3DRS_PRESENTINTERVAL, on ? D3DPRESENT_INTERVAL_ONE : D3DPRESENT_INTERVAL_IMMEDIATE);
+}
+
+// After it: the menus draw as before
+static void vsync_end(void)
+{
+    s_dev->SetRenderState(D3DRS_PRESENTINTERVAL, D3DPRESENT_INTERVAL_IMMEDIATE);
+}
+
+static int run_game_loop(HdsDs *ds, int direct)
 {
     int ffwd = 0, asleep = 0;   // fast forward (toggle action): no pacing, sound dropped when ahead
     int paused = 0, slowmo = 0;  // pause / slow motion (actions)
@@ -2961,6 +3421,14 @@ static int run_game(HdsDs *ds, int direct)
         if (XInputGetState(0, &st) == ERROR_SUCCESS) src = pad_sources(&st.Gamepad);
         hds_padmap_step(&s_map, &s_padState, src, &po);
         if (po.pressed & ACTBIT(HDS_ACT_QUIT)) return GAME_QUIT;
+        if (s_screenTest > 0 && frame % s_screenTest == 0)
+        {
+            int k = s_screenTestN++ % (HDS_SCREEN_FILTERS * HDS_SCREEN_EFFECTS);
+            s_screen.filter = k / HDS_SCREEN_EFFECTS;
+            s_screen.effect = k % HDS_SCREEN_EFFECTS;
+            HDS_INFO("[screentest] frame %d: filter %s, effect %s", frame, hds_screenfx_filter_name(s_screen.filter),
+                     hds_screenfx_effect_name(s_screen.effect));
+        }
         if ((po.pressed & ACTBIT(HDS_ACT_MENU)) || frame == s_menuTest)
         {
             int r;
@@ -2971,18 +3439,19 @@ static int run_game(HdsDs *ds, int direct)
             UiInputInit(&s_input);
             hds_padmap_resume(&s_padState);   // the BACK that closed the menu does not open it again
             rewind_start();                   // a reset, a loaded state or a new setting
+            mic_game_start(ds);               // (a new microphone setting; what was captured meanwhile dropped)
             if (r == 1) hds_ds_reset(ds, direct);
             else if (r == 2) return GAME_BROWSER;
             else if (r == 3) return GAME_QUIT;
             continue;
         }
         if (po.pressed & ACTBIT(HDS_ACT_QSAVE)) save_state(ds);
-        if (po.pressed & ACTBIT(HDS_ACT_QLOAD))
+        if ((po.pressed & ACTBIT(HDS_ACT_QLOAD)) && !lan_refuse())
         {
             load_state_slot(ds, s_slot);
             if (s_rewind) hds_rewind_clear(s_rewind);
         }
-        if (po.pressed & ACTBIT(HDS_ACT_FFWD))
+        if ((po.pressed & ACTBIT(HDS_ACT_FFWD)) && !lan_refuse())
         {
             ffwd ^= 1;
             toast(ffwd ? TR("Fast forward on") : TR("Fast forward off"));
@@ -3030,7 +3499,15 @@ static int run_game(HdsDs *ds, int direct)
                 if (s_rewind) hds_rewind_clear(s_rewind);
             }
         }
-        fast = ffwd || (po.active & ACTBIT(HDS_ACT_FFWD_HOLD)) != 0;
+        if (s_stateLoop > 0 && s_loadState[0] && s_frameCount && s_frameCount % s_stateLoop == 0)
+        {
+            if (++s_stateLoopN >= s_stateLoops) return GAME_QUIT;
+            if (s_stateLoopN % 20 == 0) HDS_INFO("[stateloop] %d rounds done", s_stateLoopN);
+            if (state_loop_load(ds)) return GAME_QUIT;
+            frame = (int)ds->frames;
+        }
+        fast = ffwd || (po.active & ACTBIT(HDS_ACT_FFWD_HOLD)) != 0 || s_stateLoop > 0;
+        if (fast && s_link) fast = ffwd = 0;   // (no fast forward while linked)
         keys = po.keys;
         if (s_map.cursor != HDS_CURSOR_NONE)
         {
@@ -3070,7 +3547,8 @@ static int run_game(HdsDs *ds, int direct)
         }
         int rwTest = s_rewindTestAt >= 0 && frame >= s_rewindTestAt && frame < s_rewindTestAt + s_rewindTestLen;
         if (rwTest && frame == s_rewindTestAt) HDS_INFO("[rewind] test: held from DS frame %u", (unsigned)ds->frames);
-        if (s_rewind && ((po.active & ACTBIT(HDS_ACT_REWIND)) || rwTest) && !paused)
+        if ((po.pressed & ACTBIT(HDS_ACT_REWIND)) && s_link) lan_refuse();
+        if (s_rewind && ((po.active & ACTBIT(HDS_ACT_REWIND)) || rwTest) && !paused && !s_link)
         {
             // rewind: the state before (one every s_rewindEvery frames), then one frame from it to show
             const u8 *rs;
@@ -3092,12 +3570,15 @@ static int run_game(HdsDs *ds, int direct)
             rewinding = 0;
         }
         if (s_lid) keys |= HDS_KEY_LID;
-        hds_ds_set_keys(ds, keys);
+        mic_frame(ds, (po.active & ACTBIT(HDS_ACT_TALK)) != 0, (paused && !step) || rewinding);
+        // a blow heard by the real microphone = the blow control held (the sound games expect of a blow)
+        hds_ds_set_keys(ds, keys | (s_micCfg.source != XB_MIC_OFF && xb_mic_blowing() ? HDS_KEY_MIC : 0));
         hds_ds_set_touch(ds, touch, tapX >= 0 ? tapX : s_cursorX, tapX >= 0 ? tapY : s_cursorY);
         rumble_frame(ds);
         if (paused && !step)
         {
             // paused: the last picture, no emulation, no sound
+            lan_idle();
             make_layout(s_layout, &l);
             s_dev->Clear(0, NULL, D3DCLEAR_TARGET, 0xFF000000, 1.0f, 0);
             UiBegin(s_dev);
@@ -3110,6 +3591,7 @@ static int run_game(HdsDs *ds, int direct)
             continue;
         }
 
+        lan_frame(ds);
         QueryPerformanceCounter(&t0);
         hds_ds_run_frame(ds);
         if (s_cheats && s_cheats->count) hds_ards_run(ds, s_cheats);
@@ -3153,7 +3635,7 @@ static int run_game(HdsDs *ds, int direct)
                 HDS_PROF_END(prof);
             }
             // ghosting and xBR's edge decisions for this frame's pictures (256 x 192 passes)
-            xb_screen_set(s_filter, s_colours, ghost_mode());
+            xb_screen_set(s_screen.filter, s_screen.effect, s_colours, ghost_mode());
             xb_screen_prepare(s_shown);
         }
         if (s_gpu2dLog) gpu2d_log(frame);
@@ -3175,7 +3657,7 @@ static int run_game(HdsDs *ds, int direct)
         {
             float cx, cy;
             touch_to_screen(&l, tapX >= 0 ? tapX : s_cursorX, tapX >= 0 ? tapY : s_cursorY, &cx, &cy);
-            UiCircle(cx, cy, touch ? 6.0f : 4.0f, touch ? 0xFFFF4020 : 0xC0FFFFFF);
+            if (l.w[1] > 0) UiCircle(cx, cy, touch ? 6.0f : 4.0f, touch ? 0xFFFF4020 : 0xC0FFFFFF);
         }
         toast_draw();
         stats_frame(frameEmuMs, &l, ds->arm9.jit != 0);
@@ -3187,11 +3669,25 @@ static int run_game(HdsDs *ds, int direct)
         if (s_stats == 1 && s_st.badge[0]) UiFpsBadge(s_st.badge);
         else if (s_stats == 2 && s_st.line[0][0]) stats_panel();
         UiEnd();
+        vsync_begin(fast);
         s_dev->Present(NULL, NULL, NULL, NULL);
+        vsync_end();
         HDS_PROF_END(profDraw);
 
         frame++;
         s_frameCount++;
+        if (frame == s_gpuHangTest)
+        {
+            gpu_hang_line("test line (ini gpuhangtest=): the GPU is fine\n");
+            gpu_hang_line(NULL);
+        }
+        if (s_gpuHung)
+        {
+            // nothing can be drawn any more, a message included: the save on the disk, and out
+            HDS_ERROR("[main] the GPU stopped, frame %d: game saved, quitting (the console needs a cold boot)", frame);
+            save_flush(ds);
+            return GAME_QUIT;
+        }
         if (s_rewind && !rewinding && ++sinceRewind >= s_rewindEvery && rewind_push(ds)) sinceRewind = 0;
         if (frame % 120 == 0) save_flush(ds);   // every 2 s while the game writes its save
         if (s_bigGuard)
@@ -3219,11 +3715,19 @@ static int run_game(HdsDs *ds, int direct)
             XbAudioStats as;
             xb_audio_stats(&as, 1);
             HDS_INFO("[perf] frame %d: emulation %.1f ms/frame (%.0f %% of real time), ARM9 %llu ARM7 %llu instructions, "
-                     "audio underruns %u fill %u ms", frame,
+                     "audio underruns %u fill %u ms, stretch %u.%03u, log write %.1f ms", frame,
                      emuMs / 60.0, (emuMs / 60.0) / (1000.0 / 59.8261) * 100.0,
                      (unsigned long long)ds->arm9.instructions, (unsigned long long)ds->arm7.instructions,
-                     as.underruns, as.fillMs);
+                     as.underruns, as.fillMs, as.ratioPermille / 1000, as.ratioPermille % 1000, xb_log_worst_ms());
             emuMs = 0;
+            if (s_link)
+            {
+                char t[160];
+                if (xb_lan_cost(t, sizeof(t), 60)) HDS_INFO("[lan] frame %d: %s", frame, t);
+            }
+            HDS_INFO("[swap] frame %d: %u pictures, %u torn; refreshes between two: 0 %u, 1 %u, 2+ %u; synced now: %d", frame,
+                     s_swaps, s_swapTorn, s_swapGap[0], s_swapGap[1], s_swapGap[2], s_vsyncHeld);
+            s_swaps = s_swapTorn = s_swapGap[0] = s_swapGap[1] = s_swapGap[2] = 0;
         }
         hds_prof_frame();
         if (s_prof && frame % 60 == 0)
@@ -3315,46 +3819,65 @@ static void save_paths(const HdsDs *ds, char *sav, char *chip, int size)
     chip[size - 1] = 0;
 }
 
-// Finds `ds`'s game in a profile-syntax file (NULL-terminated copy). Returns 1 on a hit.
-static int save_lookup(const char *path, const HdsDs *ds, int *kind, u32 *size)
+// The save file written under another name first (save_flush), then renamed: what a cut left.
+static void save_new_path(const char *sav, char *out, int size)
 {
-    u32 n = 0;
-    char code[5];
-    char *text = (char *)load_file(path, &n);
-    int bad = 0, hit = 0;
-    if (!text) return 0;
-    text = (char *)realloc(text, n + 1);
-    if (!text) return 0;
-    text[n] = 0;
-    memcpy(code, ds->cart.header.gameCode, 4);
-    code[4] = 0;
-    hit = hds_save_profile_find(text, code, kind, size, &bad) == 0;
-    if (bad) HDS_WARN("[save] %s: line %d does not parse", path, bad);
-    free(text);
-    return hit;
+    _snprintf(out, size - 1, "%s.new", sav);
+    out[size - 1] = 0;
 }
 
-// Before the reset: a profile, else an earlier detection, else savesize=, else auto.
+// Before the reset: a profile, else an earlier detection, else savesize=, else the save file's own
+// size (a save copied from elsewhere, without a .chip), else auto (hds_save_choose).
 static void save_setup(HdsDs *ds)
 {
-    char sav[64], chip[64];
-    int kind = 0;
+    char sav[64], chip[64], alt[72], code[5];
+    int kind = 0, from, bad = 0, i;
     u32 size = 0, n = 0;
     u8 *data;
+    char *profiles, *detected;
+    memcpy(code, ds->cart.header.gameCode, 4);
+    code[4] = 0;
     save_paths(ds, sav, chip, sizeof(sav));
     data = load_file(sav, &n);
-    if (save_lookup("game:\\saves\\profiles.txt", ds, &kind, &size))
+    if (!data)
     {
-        hds_ds_set_save_chip(ds, kind, size, data, n, 0);
-        HDS_INFO("[save] profile: %s %u bytes", hds_save_kind_name(kind), size);
+        // a cut between the delete and the rename of save_flush: the complete new file is there
+        save_new_path(sav, alt, sizeof(alt));
+        if ((data = load_file(alt, &n)) != 0) HDS_WARN("[save] %s taken from %s", sav, alt);
+        else n = 0;
     }
-    else if (save_lookup(chip, ds, &kind, &size))
+    profiles = load_text("game:\\saves\\profiles.txt");
+    detected = load_text(chip);
+    if (profiles)
     {
-        hds_ds_set_save_chip(ds, kind, size, data, n, 1);
-        HDS_INFO("[save] detected earlier: %s %u bytes", hds_save_kind_name(kind), size);
+        int k;
+        u32 z;
+        hds_save_profile_find(profiles, code, &k, &z, &bad);
+        if (bad) HDS_WARN("[save] profiles.txt: line %d does not parse", bad);
     }
-    else if (ini_int("savesize", 0))
+    from = hds_save_choose(profiles, detected, n, code, &kind, &size);
+    if (from != HDS_SAVE_FROM_PROFILE && from != HDS_SAVE_FROM_CHIP && ini_int("savesize", 0))
+    {
         hds_ds_set_save(ds, (u32)ini_int("savesize", 0), data, n);
+        HDS_INFO("[save] savesize=%d", ini_int("savesize", 0));
+    }
+    else if (from)
+    {
+        static const char *const why[4] = { "", "profile", "detected earlier", "from the save file's size" };
+        hds_ds_set_save_chip(ds, kind, size, data, n, from != HDS_SAVE_FROM_PROFILE);
+        HDS_INFO("[save] %s: %s %u bytes, save file %u bytes", why[from], hds_save_kind_name(kind), size, n);
+    }
+    else if (data)
+    {
+        // not a save of a known size: the game starts without it, and it is kept aside before the first write
+        char bak[72];
+        _snprintf(bak, sizeof(bak) - 1, "%s.bak", sav);
+        bak[sizeof(bak) - 1] = 0;
+        for (i = 0; i < 2 && !MoveFile(sav, bak); i++) DeleteFile(bak);
+        HDS_WARN("[save] %s: %u bytes is no known save size: not used, renamed to %s", sav, n, bak);
+    }
+    free(profiles);
+    free(detected);
     free(data);
 }
 
@@ -3362,22 +3885,48 @@ static void save_setup(HdsDs *ds)
 static void save_flush(HdsDs *ds)
 {
     HdsSaveInfo si;
-    char sav[64], chip[64];
+    char sav[64], chip[64], tmp[72];
     FILE *f;
+    int ok;
+    static int failed;
+    DWORD t0 = GetTickCount();
     hds_ds_get_save_chip(ds, &si);
     if (!si.dirty || !si.data || !si.size || si.state == HDS_SAVE_STATE_UNDETECTED) return;
     save_paths(ds, sav, chip, sizeof(sav));
+    save_new_path(sav, tmp, sizeof(tmp));
     CreateDirectory("game:\\saves", NULL);
-    f = fopen(sav, "wb");
-    if (!f) { HDS_WARN("[save] cannot write %s", sav); return; }
-    fwrite(si.data, 1, si.size, f);
-    fclose(f);
+    // the kind first: the save file of a game whose chip is not known is of no use
     if (si.state == HDS_SAVE_STATE_DETECTED && (f = fopen(chip, "w")) != 0)
     {
         fprintf(f, "%.4s save=%s %u\n", ds->cart.header.gameCode, hds_save_kind_name(si.kind), si.size);
         fclose(f);
     }
+    f = fopen(tmp, "wb");
+    ok = f != 0;
+    if (f)
+    {
+        ok = fwrite(si.data, 1, si.size, f) == si.size;
+        if (fclose(f)) ok = 0;
+    }
+    if (ok)
+    {
+        DeleteFile(sav);
+        ok = MoveFile(tmp, sav) != 0;
+    }
+    if (!ok)
+    {
+        // still dirty: tried again two seconds later (said once)
+        if (!failed)
+        {
+            HDS_WARN("[save] cannot write %s (error %u)", sav, (u32)GetLastError());
+            toast(TR("Cannot write the save file"));
+        }
+        failed = 1;
+        return;
+    }
+    failed = 0;
     hds_ds_clear_save_dirty(ds);
+    HDS_INFO("[save] %s written: %s %u bytes, %u ms", sav, hds_save_kind_name(si.kind), si.size, (u32)(GetTickCount() - t0));
 }
 
 // Loads `path` into a fresh machine and runs it. Returns GAME_QUIT / GAME_BROWSER.
@@ -3504,6 +4053,12 @@ static int play(const char *path, const u8 *b9, const u8 *b7, const u8 *fw, u32 
     if (s_settingsOn && (s_lang >= 0 || s_nick[0]))   // Settings: language / player name (save states then need the same)
         HDS_INFO("[main] firmware user settings: language %d, name \"%s\" (%d copies)", s_lang, s_nick,
                  hds_firmware_set_user(ds->firmware, s_lang, s_nick));
+    if (s_wireless)
+    {
+        // wireless: this console's own address (two consoles with the same firmware dump would have the same one)
+        u8 mac[6];
+        if (!xb_lan_mac(mac, 3000) || !hds_firmware_set_mac(ds->firmware, mac)) HDS_INFO("[lan] no wireless address for this game");
+    }
     // romstream=-1 (default): .nds files over 128 MB read from the file as the game asks (they
     // do not fit in memory next to the emulator); 1 every .nds, 0 never. romcache=MB: its cache.
     data = 0;
@@ -3684,8 +4239,8 @@ static int play(const char *path, const u8 *b9, const u8 *b7, const u8 *fw, u32 
     }
     s_logDs = ds;
     s_shown[0] = s_shown[1] = 0;
-    // Action Replay DS codes: game:\cheats\<GAMECODE>.txt, named cheats turned on / off in the menu
-    cheats_load(ds);
+    // Action Replay DS codes: game:\cheats\<GAMECODE>.txt or <ROM name>.txt, turned on / off in the menu
+    cheats_load(ds, path);
     // controls: every game's profile, then this game's file (its own map, the Rumble Pak)
     controls_load(ds->cart.header.gameCode);
     memcpy(s_gameCode, ds->cart.header.gameCode, 4);
@@ -3714,9 +4269,12 @@ static int play(const char *path, const u8 *b9, const u8 *b7, const u8 *fw, u32 
     save_flush(ds);
     if (s_settingsOn && s_autoState && !s_script.count) save_state_slot(ds, 0, 1);   // offered at the next start
     hds_ds_destroy(ds);
+    xb_mic_suspend();      // XHV2 holds voices of the engine re-created below
     xb_audio_shutdown();   // drop the queued sound of this game
     xb_audio_init();
     xb_audio_set_target_ms(ini_int("audioms", 150));
+    xb_audio_set_stretch(ini_int("audiostretch", 1));
+    xb_mic_resume();
     return r;
 }
 
@@ -3737,9 +4295,8 @@ void __cdecl main()
     int s, k;
 
     s_bootT0 = GetTickCount();
-    s_log = fopen("game:\\harissads.log", "w");
-    if (!s_log) s_log = fopen("cache:\\harissads.log", "w");   // read-only game:\ (Xenia)
-    hds_log_set_sink(file_sink);
+    xb_log_open("game:\\harissads.log", "cache:\\harissads.log");   // cache:\: read-only game:\ (Xenia)
+    hds_log_set_sink(xb_log_line);
     HDS_INFO("HarissaDS %s (Xbox 360)", HDS_VERSION_STRING);
     ini_load("game:\\harissads.ini");
 #ifdef HDS_TEST_BUILD
@@ -3758,15 +4315,36 @@ void __cdecl main()
     pp.BackBufferCount = 1;
     pp.SwapEffect = D3DSWAPEFFECT_DISCARD;
     pp.EnableAutoDepthStencil = FALSE;
-    pp.PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;   // paced by the sound queue
+    pp.PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;   // paced by the sound queue; the game's pictures: vsync_begin
     if (!d3d || FAILED(d3d->CreateDevice(0, D3DDEVTYPE_HAL, NULL, D3DCREATE_HARDWARE_VERTEXPROCESSING, &pp, &s_dev)))
     {
         HDS_ERROR("[main] CreateDevice failed");
         goto quit;
     }
+    s_dev->SetHangCallback(gpu_hang_line);
     startup_mark("D3D device");
+    s_vsync = ini_int("vsync", 1);
+    if (ini_int("perf", 0)) s_dev->SetSwapCallback(swap_callback);
     xb_audio_init();
     xb_audio_set_target_ms(ini_int("audioms", 150));
+    xb_audio_set_stretch(ini_int("audiostretch", 1));
+    xb_mic_init();
+    {
+        char module[128];
+        if (ini_str("micmodule", module, sizeof(module))) xb_mic_module_path(module);
+    }
+    xb_mic_config_default(&s_micCfg);   // (source off; the settings file / ini below)
+    if (ini_int("mictest", 0) > 0)
+    {
+        // mictest=SECONDS: every microphone backend tried in turn ("[mictest]" lines, game:\mic_<backend>.wav)
+        XbMicConfig mc;
+        xb_mic_config_default(&mc);
+        mc.cpu = ini_int("miccpu", 5);
+        mc.xhvMode = ini_int("micxhvmode", 1);
+        xb_mic_configure(&mc);
+        xb_mic_test(ini_int("mictest", 0), ini_int("mictestforce", 0));
+        startup_mark("microphone test");
+    }
     hds_thread_set_cpu(HDS_THREAD_ROLE_GX3D, ini_int("gxcpu", 2));   // 3D worker's hardware thread
     // (hardware thread 1, the emulation thread's core: 3 is a rasterizer helper's, and engine A's lines there cost
     // Zelda ST's two-screen 3D 1.7 ms a frame more: 24.0 / 25.1 / 23.8 against 22.3 / 23.1 / 22.2 ms)
@@ -3820,6 +4398,7 @@ void __cdecl main()
     // settings=2: the settings file also in a scripted run (frames= / trace=)
     s_settingsOn = ini_int("settings", 1) == 2 || (!ini_int("frames", 0) && !ini_int("trace", 0) && ini_int("settings", 1));
     if (s_settingsOn) settings_load();
+    if (s_settingsOn) CreateDirectory("game:\\cheats", NULL);   // there to be found, with its right name
     {
         // the interface language: ini uilang= (scripted checks), else the Settings choice, else the console's
         char ul[8];
@@ -3828,6 +4407,33 @@ void __cdecl main()
         HDS_INFO("[settings] interface language %s", xb_lang_code(xb_lang_get()));
     }
     s_rewindOn = ini_int("rewind", s_rewindOn) != 0;             // ini overrides the Settings choice
+    s_wireless = ini_int("wireless", s_wireless) == 1;
+    if (s_wireless) xb_lan_start();
+    {
+        // the microphone: ini mic=off|kinect|headset|usb|auto over the Settings choice; scripted runs (frames= / trace= /
+        // input=) off unless mic= is given. micgain= (dB), micgate=0-3, mictalk=0|1, micpipeline=0 chat|1 speech,
+        // miccpu= (capture threads' hardware thread), micxhvkinect=1 (Kinect through XHV2), micxhvmode=0|1, micrec=SECONDS
+        char mv[200];
+        int scripted = ini_int("frames", 0) || ini_int("trace", 0) || ini_str("input", mv, sizeof(mv));
+        if (ini_str("mic", mv, sizeof(mv)))
+        {
+            int src = xb_mic_source_from_name(mv);
+            if (src >= 0) s_micCfg.source = src;
+            else HDS_WARN("[mic] ini mic=%s: unknown source (off, kinect, headset, usb, auto)", mv);
+        }
+        else if (scripted)
+            s_micCfg.source = XB_MIC_OFF;
+        s_micCfg.gainDb = ini_int("micgain", s_micCfg.gainDb);
+        s_micCfg.gate = ini_int("micgate", s_micCfg.gate);
+        s_micCfg.talk = ini_int("mictalk", s_micCfg.talk) != 0;
+        s_micCfg.blow = ini_int("micblow", s_micCfg.blow) != 0;
+        s_micCfg.pipeline = ini_int("micpipeline", s_micCfg.pipeline) != 0;
+        s_micCfg.cpu = ini_int("miccpu", s_micCfg.cpu);
+        s_micCfg.xhvKinect = ini_int("micxhvkinect", s_micCfg.xhvKinect) != 0;
+        s_micCfg.xhvMode = ini_int("micxhvmode", s_micCfg.xhvMode) != 0;
+        s_micRecSec = ini_int("micrec", 0);
+        HDS_INFO("[settings] microphone: %s", xb_mic_source_name(s_micCfg.source));
+    }
     s_rewindEvery = ini_int("rewindframes", 6);
     if (s_rewindEvery < 1) s_rewindEvery = 1;
     s_audioInterp = ini_int("audiointerp", s_audioInterp);
@@ -3840,6 +4446,7 @@ void __cdecl main()
     controls_load(0);
     xb_audio_set_volume(s_volume);   // Settings: volume (kept by the audio module across its voices)
     s_uiTest = ini_int("uitest", -1);
+    s_gpuHangTest = ini_int("gpuhangtest", -1);
     s_browserTest = ini_int("browsertest", 0);
     // updatecheck=0|1 (ini over the settings; scripted runs: off unless given), 2 / 3 (checks: as if
     // 0.0.0; 3 installs without asking), updaterepo=OWNER/NAME, updatedry=1 (no swap)
@@ -3850,6 +4457,7 @@ void __cdecl main()
     }
     UpdateSetDryRun(ini_int("updatedry", 0));
     s_menuTest = ini_int("menutest", -1);
+    s_screenTest = ini_int("screentest", 0);
     // menupad=U,D,A,1500,... (checks): the menus read these presses (xb_ui.h), one every menupadms
     ini_str("menupad", g_uiPadScript, sizeof(g_uiPadScript));
     g_uiPadMs = ini_int("menupadms", 1200);
@@ -3888,6 +4496,9 @@ void __cdecl main()
             s_loadAtOn = 1;
         }
     }
+#ifdef HDS_TEST_BUILD
+    if (ini_int("nettest", 0)) NetLinkTest(ini_int("nettest", 0), ini_int("nettestcpu", 1));   // xb_nettest.cpp
+#endif
     s_perf = ini_int("perf", 1);
     s_prof = ini_int("prof", 0);
     s_bench2d = ini_int("bench2d", -1);
@@ -3895,6 +4506,8 @@ void __cdecl main()
     s_benchSpu = ini_int("benchspu", -1);
     s_benchSpuRuns = ini_int("benchspuruns", 20);
     if (!ini_str("loadstate", s_loadState, sizeof(s_loadState))) s_loadState[0] = 0;
+    s_stateLoop = ini_int("stateloop", 0);
+    s_stateLoops = ini_int("stateloops", 1);
     s_benchGx = ini_int("gxbench", -1);
     s_benchGxRuns = ini_int("gxbenchruns", 10);
     s_spuCheck = ini_int("spucheck", 0);
@@ -3933,6 +4546,9 @@ void __cdecl main()
         xb_gpu3d_set_exact_inval(ini_int("gpu3dinval", 1));
         xb_gpu3d_set_exact_reorder(ini_int("gpu3dexactreorder", 1));
         xb_gpu3d_set_exact_noaa(ini_int("gpu3dexactnoaa", 0));
+        xb_gpu3d_set_hiz(ini_int("gpu3dhiz", 1));
+        xb_gpu3d_set_aa_test(ini_int("gpu3daafence", 0), ini_int("gpu3daaquiet", 1));
+        xb_gpu3d_set_exact_his(ini_int("gpu3dexacthis", 1));
         s_gpu3dPixels = ini_int("gpu3dpixels", 0) != 0;
         xb_gpu3d_set_pixels(s_gpu3dPixels);
         if (s_gpu2d && (ini_int("gpu3d", 1) || s_gpu3dCheck)) s_gpu3d = xb_gpu3d_init(s_dev) == 0;
@@ -4023,11 +4639,9 @@ quit:
     free(b9);
     free(b7);
     free(fw);
+    xb_mic_shutdown();   // before the audio engine XHV2 uses
     xb_audio_shutdown();
-    if (s_log)
-    {
-        fclose(s_log);
-        s_log = 0;
-    }
+    hds_log_set_sink(0);
+    xb_log_close();
     XLaunchNewImage(XLAUNCH_KEYWORD_DEFAULT_APP, 0);
 }

@@ -781,6 +781,7 @@ void xb_gpu2d_check(const u8 *const screen[2], u64 frame)
     if (!s_checkable[0] && !s_checkable[1]) return;
     HDS_PROF_BEGIN(prof, HDS_PROF_HOST_GPU2D);
     s_dev->BlockUntilIdle();
+    if (xb_gpu_hung()) { HDS_PROF_END(prof); return; }
     for (e = 0; e < 2; e++)
     {
         const u8 *s = screen[s_screen[e]];

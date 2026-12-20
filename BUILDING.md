@@ -10,6 +10,10 @@ Needs Visual Studio 2010 and the Xbox 360 SDK (XDK).
    inside a `HarissaDS` folder (dashboards look for that name, and the built-in updater only
    replaces `default.xex`).
 
+The solution has a second, small project, `harissads_mic`: the microphone libraries in a DLL, built
+first and embedded in `harissads.xex`. Only this DLL needs the system functions of Kinect-era
+dashboards; the program loads it when a microphone is used and goes on without it if that fails.
+
 The core (`core/`) is portable C++ that also compiles with Visual Studio 2010's compiler: no
 `enum class`, range-for, `constexpr`, `<thread>` / `<atomic>`, brace initialisation or
 `= default` there.

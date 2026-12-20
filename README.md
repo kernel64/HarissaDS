@@ -76,13 +76,28 @@ art (from [GameTDB](https://www.gametdb.com)) when the console has a network con
 
 ## Features
 
-- Both screens on the TV in several layouts (stacked, side by side, one screen large, book).
-- Screen filters (sharp, smooth, xBR, LCD grid, scanlines), DS colours, LCD ghosting for the
-  games that flicker on purpose, optional high-resolution 3D (2x).
+- Both screens on the TV in several layouts (stacked, side by side, one screen large, book), or
+  one screen only, as large as the TV allows ("Swap the screens" then shows the other one).
+- Screen filters (sharp, smooth, sharp smooth, xBR), each with an optional scanline or LCD grid
+  effect, DS colours, LCD ghosting for the games that flicker on purpose, optional
+  high-resolution 3D (2x).
 - Save states with previews, an automatic state when leaving a game, rewind.
-- Saves detected per game (EEPROM, FLASH, FRAM), cheats (Action Replay codes in
-  `HarissaDS\cheats\<GAME CODE>.txt`), Rumble Pak.
+- Saves detected per game (EEPROM, FLASH, FRAM), in `HarissaDS\saves\<GAME CODE>.sav`. A raw
+  `.sav` from another emulator or a flash cartridge can be copied there under that name.
+- Cheats: Action Replay codes (`XXXXXXXX YYYYYYYY` lines, a name above each group) in
+  `HarissaDS\cheats\<GAME CODE>.txt` or in a text file named like the ROM
+  (`My Game (USA).nds` -> `My Game (USA).txt`). The game list shows each game's code. A message at
+  the game's start says how many are on; turn each one on or off in the in-game menu.
+- Rumble Pak.
 - Interface in 8 languages, box art, update check.
+- A real microphone (Kinect, headset, or a USB / wireless karaoke microphone) as the DS
+  microphone: **Settings > Sound > Microphone** (source, gain, noise gate, blow detection, a level meter, and an
+  optional Talk button that must be held for the game to hear you). Off by default: the button
+  above blows into the microphone either way. Sound is only captured during a game with a source
+  chosen (or while the Microphone settings page shows its level) and goes only to the game (the diagnostic ini options `mictest=` / `micrec=` write it
+  to a file on the console's disk), never over the network. Tested with a
+  Kinect and a USB headset on dashboard 2.0.17559; the Xbox 360 headset has not been tried. On a dashboard
+  that cannot run it, a message says the microphone is not available and the rest works as usual.
 
 ## Tested games
 
@@ -97,7 +112,9 @@ without crashing in our tests (an hour of play each is not tested yet: please re
 
 - Scenes that copy the 3D picture back into the DS's video memory (some cutscenes of Zelda:
   Spirit Tracks and Pokémon Black 2 / White 2) run below full speed.
-- Wireless play (multiplayer, Download Play) is not emulated: games find no partner.
+- Wireless multiplayer works over the local network between two copies of HarissaDS (new, tested
+  with two games over a cable). It should normally work over Wi-Fi too, but that is not well
+  tested. Download Play has not been tested.
 - DSi mode and GBA cartridges are not emulated (the GBA slot holds a Rumble Pak).
 
 ## Building

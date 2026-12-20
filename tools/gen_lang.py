@@ -2,7 +2,7 @@
 """Player interface languages: platform/xbox360/lang/strings.tsv -> platform/xbox360/xb_lang_data.h.
 
 Keys are the English strings of the player, as written in the C sources (escapes included):
-  TR("..."), TRN("...") and TR_IN(lang, "...") in platform/xbox360/main.cpp and xb_menu.cpp, the screen filter names (xb_screen.cpp),
+  TR("..."), TRN("...") and TR_IN(lang, "...") in platform/xbox360/main.cpp and xb_menu.cpp, the screen filter and effect names (core/common/hds_screenfx.cpp),
   the control and action labels (core/common/hds_padmap.cpp) and the save state errors (core/ds/hds_state.cpp).
 strings.tsv: a header line (en fr de it es pt ar ja), then one line per key, the columns separated by tabs, all
 with C escapes (\\n, \\\\, \\"); '=' in a column means the English text; '#' starts a comment line.
@@ -40,7 +40,9 @@ def array_literals(text, name):
 def keys():
     main = read(os.path.join(X, 'main.cpp')) + read(os.path.join(X, 'xb_menu.cpp'))
     k = re.findall(r'\bTR(?:N?|_IN)\((?:\s*\w+\s*,\s*)?' + LIT + r'\)', main)
-    k += array_literals(read(os.path.join(X, 'xb_screen.cpp')), 's_filterName')
+    scr = read(os.path.join(ROOT, 'core', 'common', 'hds_screenfx.cpp'))
+    k += array_literals(scr, 's_filterName')
+    k += array_literals(scr, 's_effectName')
     pad = read(os.path.join(ROOT, 'core', 'common', 'hds_padmap.cpp'))
     k += array_literals(pad, 's_srcLabel')
     k += array_literals(pad, 's_actLabel')

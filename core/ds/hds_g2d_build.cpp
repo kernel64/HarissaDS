@@ -105,6 +105,19 @@ u32 hds_g2d_upload(HdsG2dUploadCache *c, const HdsG2dFrame *f, u32 *tex)
             for (i = 0; i < 128; i++) d[i] = hds_load_le32(s + i * 4);
             total += 512;
         }
+        // its earlier OBJ palettes (lines' objPalSlot)
+        d = tex + HDS_G2D_T_OBJPALSNAP + (u32)e * (HDS_G2D_OBJPAL_SNAPS * 128u);
+        for (i = 0; i < (u32)ge->objPalSnaps * 128u; i++) d[i] = hds_load_le32(ge->objPalSnap + i * 4);
+        total += (u32)ge->objPalSnaps * 512u;
+        // and its earlier BG extended palettes (lines' extSlot)
+        for (k = 0; k < ge->extSnaps * 4; k++)
+        {
+            const u8 *s = ge->extSnap + (u32)k * 0x2000u;
+            if (!((ge->extAvail[k >> 2] >> (k & 3)) & 1)) continue;
+            d = tex + HDS_G2D_T_EXTSNAP + (u32)e * (HDS_G2D_EXT_SNAPS * 8192u) + (u32)k * 2048u;
+            for (i = 0; i < 2048; i++) d[i] = hds_load_le32(s + i * 4);
+            total += 0x2000;
+        }
     }
     return total;
 }
@@ -176,13 +189,20 @@ static const u8 s_kind[8][4] = {
 // kernel BG kinds
 enum { K_OFF = 0, K_TEXT, K_AFFINE, K_EXTTILE, K_BMP256, K_BMPDIRECT, K_LARGE, K_3D };
 
+// BG extended palette slot `slot` as line r read it: allocated or not
+static HDS_INLINE int ext_avail(const HdsG2dEngine *ge, const HdsG2dLine *r, int slot)
+{
+    return r->extSlot ? (ge->extAvail[r->extSlot - 1] >> slot) & 1 : ge->bgExt[slot] != 0;
+}
+
 static void bg_params(const HdsG2dEngine *ge, int eng, const HdsG2dLine *r, int line, int bg, u32 *t)
 {
     u32 dispcnt = r->regs[0], cnt = lr16(r, 8 + 2 * (u32)bg), mos = lr16(r, 0x4C);
     int is3d = bg == 0 && eng == 0 && (dispcnt & 8);
     int kind = (eng == 1 && (dispcnt & 7) == 6) ? (int)HDS2D_BG_NONE : (int)s_kind[dispcnt & 7][bg];
     int hs = 1;
-    u32 extT = eng ? HDS_G2D_T_EXT_B : HDS_G2D_T_EXT_A;
+    u32 extT = r->extSlot ? HDS_G2D_T_EXTSNAP + (u32)eng * (HDS_G2D_EXT_SNAPS * 8192u) + (u32)(r->extSlot - 1) * 8192u
+                          : eng ? HDS_G2D_T_EXT_B : HDS_G2D_T_EXT_A;
     u32 *h = t, *k1 = t + 4, *k2 = t + 8, *k3 = t + 12, *rw = t + 16;
     u32 mapBase = ((cnt >> 8) & 31) * 0x800u, charBase = ((cnt >> 2) & 15) * 0x4000u;
     put4(h, K_OFF, 0, 1, 0);
@@ -214,7 +234,7 @@ static void bg_params(const HdsG2dEngine *ge, int eng, const HdsG2dLine *r, int 
         if (cnt & 0x40) l -= r->bgMosV;
         y = ((u32)l + vofs) & hmask;
         rowBase = mapBase + ((y >> 8) * ((wmask + 1) >> 8)) * 0x800u + ((y >> 3) & 31) * 64u;
-        put4(h, K_TEXT, (s32)(cnt & 3), hs, ge->bgExt[slot] ? 1 : 0);
+        put4(h, K_TEXT, (s32)(cnt & 3), hs, ext_avail(ge, r, slot));
         put4(k1, (s32)rowBase, (s32)(wmask + 1), (s32)hofs, (s32)charBase);
         put4(k2, (s32)(y & 7), c256, extPal, (s32)(extT + (u32)slot * 2048u));
         rw[1] = rcp_pow2(wmask + 1);
@@ -237,7 +257,7 @@ static void bg_params(const HdsG2dEngine *ge, int eng, const HdsG2dLine *r, int 
         {
             u32 size = 128u << ((cnt >> 14) & 3);
             int ext = kind == HDS2D_BG_EXT;
-            put4(h, ext ? K_EXTTILE : K_AFFINE, (s32)(cnt & 3), hs, ext && ge->bgExt[bg] ? 1 : 0);
+            put4(h, ext ? K_EXTTILE : K_AFFINE, (s32)(cnt & 3), hs, ext && ext_avail(ge, r, bg));
             put4(k2, pa, pc, (s32)size, wrap);
             put4(k3, (s32)mapBase, (s32)charBase, ext && (dispcnt & 0x40000000u) ? 1 : 0, (s32)(extT + (u32)bg * 2048u));
             rw[1] = rcp_pow2(size);
@@ -333,6 +353,7 @@ void hds_g2d_build_lines(const HdsG2dFrame *f, int eng, u32 *tex)
 struct ObjSeg
 {
     u32 dispcnt;        // DISPCNT bits OBJs use
+    int palSlot;        // their palette (HdsG2dLine.objPalSlot)
     int mosaicOn;       // OBJ mosaic: horizontal size > 1, or the vertical counter not 0
 };
 
@@ -341,6 +362,7 @@ static void obj_seg(const HdsG2dEngine *ge, int line, ObjSeg *s)
     const HdsG2dLine *r = &ge->lines[line ? line - 1 : 0];
     u32 mos = lr16(r, 0x4C);
     s->dispcnt = r->regs[0] & 0x80701070u;
+    s->palSlot = r->objPalSlot;
     s->mosaicOn = ((mos >> 8) & 15) != 0 || (line ? r->objMosPost : 0) != 0;
 }
 
@@ -406,6 +428,9 @@ static int seg_quads(const HdsG2dEngine *ge, int eng, const ObjSeg *s, int l0, i
 {
     int i;
     u32 objT = eng ? HDS_G2D_T_OBJ_B : HDS_G2D_T_OBJ_A, viewSize = (u32)ge->nobj * 0x4000u;
+    // the shader reads OBJ colours at +200h: a snapshot holds that half only
+    u32 palT = s->palSlot ? HDS_G2D_T_OBJPALSNAP + (u32)eng * (HDS_G2D_OBJPAL_SNAPS * 128u) + (u32)(s->palSlot - 1) * 128u - 128u
+                          : HDS_G2D_T_PAL + (u32)eng * 256u;
     if (!(s->dispcnt & 0x1000)) return n;   // OBJ layer off: nothing rendered
     for (i = 0; i < 128; i++)
     {
@@ -457,7 +482,7 @@ static int seg_quads(const HdsG2dEngine *ge, int eng, const ObjSeg *s, int l0, i
                 put4(attr + 4, bw, bh, mode, flags);
                 put4(attr + 8, pa, pb, pc, pd);
                 put4(attr + 12, (s32)base, (s32)stride, (s32)vmod, pal);
-                put4(attr + 16, (s32)objT, (s32)(HDS_G2D_T_PAL + (u32)eng * 256u),
+                put4(attr + 16, (s32)objT, (s32)palT,
                      (s32)((eng ? HDS_G2D_T_EXT_B : HDS_G2D_T_EXT_A) + 4u * 2048u),
                      prio | (mode == 1 ? 4 : 0) | (mode == 3 ? 8 : 0) | (pal << 4));
                 putraw(attr + 20, rcp_pow2(vmod), 0, 0, 0);
@@ -485,7 +510,7 @@ int hds_g2d_build_objs(const HdsG2dFrame *f, int eng, u32 *out, int maxQuads, in
             while (l1 < 192)
             {
                 obj_seg(ge, l1, &t);
-                if (t.dispcnt != s.dispcnt || t.mosaicOn != s.mosaicOn) break;
+                if (t.dispcnt != s.dispcnt || t.palSlot != s.palSlot || t.mosaicOn != s.mosaicOn) break;
                 l1++;
             }
             n = seg_quads(ge, eng, &s, l0, l1, pass, out, n, maxQuads);

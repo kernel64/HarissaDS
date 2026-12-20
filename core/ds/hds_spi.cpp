@@ -4,6 +4,7 @@
 // Controller (TSC)", "DS Power Management".
 #include "hds_ds.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "../common/hds_crc32.h"
@@ -87,13 +88,164 @@ static const u8 *user_settings(HdsDs *ds)
     return u;
 }
 
+// ---------------------------------------------------------------------------
+// Live microphone stream (hds_ds_mic_stream): samples pushed by the front end once a frame, read
+// by emulated time. The idea of a stream consumed at the emulated rate is melonDS's (Mic.cpp);
+// here the position is computed at each conversion (no cost while the game does not listen).
+
+#define MIC_BUS_HZ 33513982u
+
+void (*hds_mic_hook)(HdsDs *ds, s64 time, u32 value);
+
+// absolute sample index the reader is at, ARM7 bus time `now`
+static u32 mic_pos(const HdsDs *ds, s64 now, u64 *remOut)
+{
+    s64 dt = now - ds->micT0;
+    u64 num;
+    if (dt < 0) dt = 0;
+    num = (u64)dt * ds->micRate + ds->micRem;
+    if (remOut) *remOut = num % MIC_BUS_HZ;
+    return ds->micPos0 + (u32)(num / MIC_BUS_HZ);
+}
+
+int hds_ds_mic_stream(HdsDs *ds, int on, u32 rate)
+{
+    if (!on)
+    {
+        ds->micOn = 0;
+        return 0;
+    }
+    if (!rate || rate > 192000) return -1;
+    if (!ds->micRing)
+    {
+        ds->micRing = (s16 *)calloc(HDS_MIC_RING, sizeof(s16));
+        if (!ds->micRing) return -1;
+    }
+    else
+        memset(ds->micRing, 0, HDS_MIC_RING * sizeof(s16));
+    ds->micRate = rate;
+    ds->micWr = ds->micPos0 = 0;
+    ds->micRem = 0;
+    ds->micT0 = hds_bus_time_now(ds, 1);
+    ds->micFresh = 1;
+    ds->micUnderFlag = 0;
+    ds->micOn = 1;
+    return 0;
+}
+
+void hds_ds_mic_push(HdsDs *ds, const s16 *pcm, u32 count)
+{
+    s64 now;
+    u32 t, pos, oldWr, i;
+    u64 rem;
+    if (!ds->micOn || !ds->micRing) return;
+    now = hds_bus_time_now(ds, 1);
+    t = ds->micRate / 30;   // the target lag: two frames (a frame's worth is read between two pushes)
+    if (!t) t = 1;
+    pos = mic_pos(ds, now, &rem);
+    oldWr = ds->micWr;
+    if (count > HDS_MIC_RING)
+    {
+        pcm += count - HDS_MIC_RING;
+        ds->micWr += count - HDS_MIC_RING;
+        count = HDS_MIC_RING;
+    }
+    for (i = 0; i < count; i++) ds->micRing[(ds->micWr + i) & (HDS_MIC_RING - 1)] = pcm[i];
+    ds->micWr += count;
+    if (ds->micFresh || now < ds->micT0 || now - ds->micT0 > (s64)(MIC_BUS_HZ / 10))
+    {
+        // first push, reset, state load (time went back), or no push for 100 ms
+        pos = ds->micWr - t;
+        rem = 0;
+        ds->micFresh = 0;
+    }
+    else if ((s32)(pos - oldWr) >= 0)
+    {
+        // the reader reached the end before this push (emulation faster than the capture)
+        if (ds->micUnderFlag) ds->micUnder++;
+        pos = ds->micWr - (count < t ? count : t);
+        rem = 0;
+    }
+    else if (ds->micWr - pos > 3 * t)
+    {
+        // more than three frames behind (slow frames): catch up
+        pos = ds->micWr - t;
+        rem = 0;
+        ds->micSkips++;
+    }
+    ds->micUnderFlag = 0;
+    ds->micT0 = now;
+    ds->micPos0 = pos;
+    ds->micRem = rem;
+}
+
+u32 hds_ds_mic_take_reads(HdsDs *ds)
+{
+    u32 n = ds->micReads;
+    ds->micReads = 0;
+    return n;
+}
+
+void hds_ds_mic_stats(const HdsDs *ds, u32 *underruns, u32 *skips)
+{
+    if (underruns) *underruns = ds->micUnder;
+    if (skips) *skips = ds->micSkips;
+}
+
+static u16 mic_stream_value(HdsDs *ds)
+{
+    u32 pos = mic_pos(ds, hds_bus_time_now(ds, 1), 0);
+    if ((s32)(pos - ds->micWr) >= 0)
+    {
+        ds->micUnderFlag = 1;   // past the newest sample: hold it
+        pos = ds->micWr - 1;
+    }
+    else if (ds->micWr - pos > HDS_MIC_RING)
+        pos = ds->micWr - HDS_MIC_RING;
+    return (u16)(((s32)ds->micRing[pos & (HDS_MIC_RING - 1)] + 0x8000) >> 4);
+}
+
+static u32 mic_hash(u32 i)
+{
+    i ^= i >> 16;
+    i *= 0x7FEB352Du;
+    i ^= i >> 15;
+    i *= 0x846CA68Bu;
+    i ^= i >> 16;
+    return i & 0xFFFF;
+}
+
+// The "blow" control's sound: breath on a microphone is turbulence, loud enough to saturate the input and weaker as
+// the frequency rises. Games look for that: Mario Kart DS ignores white noise at full scale, noise with only its
+// deep part, and a real blow recorded 12 dB lower. Six octaves of random levels joined by straight lines (3.9 ms
+// down to 0.12 ms apart, each 3 dB under the one before), summed, amplified by 3 and clipped. A function of the
+// bus time alone: nothing in save states, runs repeat exactly.
+static u16 mic_blow_noise(u64 now)
+{
+    static const s32 weight[6] = { 256, 181, 128, 91, 64, 45 };
+    s32 v = 0;
+    int i;
+    for (i = 0; i < 6; i++)
+    {
+        int shift = 17 - i;
+        u32 k = (u32)(now >> shift) + ((u32)shift << 26);
+        s32 frac = (s32)((now >> (shift - 8)) & 0xFF);
+        s32 a = (s32)mic_hash(k) - 0x8000, b = (s32)mic_hash(k + 1) - 0x8000;
+        v += (a * (256 - frac) + b * frac) / 256 * weight[i] / 256;
+    }
+    v *= 3;
+    if (v > 32767) v = 32767;
+    if (v < -32768) v = -32768;
+    return (u16)((v + 0x8000) >> 4);
+}
+
 // The microphone (AUX input, channel 6), unsigned 12-bit: mid-scale when silent (as the
-// reference), white noise over the whole range while HDS_KEY_MIC is held ("blowing"), a new
-// sample every 512 ARM7 bus cycles (about 65 kHz), from the time alone (deterministic).
+// reference), a blow (mic_blow_noise) or the clip while HDS_KEY_MIC is held; with the live stream
+// on and the key not held, the real microphone's sound.
 static u16 mic_value(HdsDs *ds)
 {
-    u32 i;
-    if (!(ds->keys & HDS_KEY_MIC)) return 0x800;
+    ds->micReads++;
+    if (!(ds->keys & HDS_KEY_MIC)) return ds->micOn ? mic_stream_value(ds) : 0x800;
     if (ds->micClip)
     {
         // the clip (hds_ds_set_mic_clip): its sample at the time since the press, 16 -> 12 bits unsigned
@@ -101,13 +253,7 @@ static u16 mic_value(HdsDs *ds)
         u64 k = t > 0 ? (u64)t * ds->micClipRate / 33513982u : 0;
         return (u16)(((s32)ds->micClip[k % ds->micClipLen] + 0x8000) >> 4);
     }
-    i = (u32)(hds_bus_time_now(ds, 1) >> 9);
-    i ^= i >> 16;
-    i *= 0x7FEB352Du;
-    i ^= i >> 15;
-    i *= 0x846CA68Bu;
-    i ^= i >> 16;
-    return (u16)((i & 0xFFFF) >> 4);
+    return mic_blow_noise((u64)hds_bus_time_now(ds, 1));
 }
 
 static u16 tsc_value(HdsDs *ds, int channel)
@@ -131,7 +277,12 @@ static u16 tsc_value(HdsDs *ds, int channel)
     case 4: return ds->touchDown ? 0xE00 : 0xFFF;  // Z2
     case 0: return 0x2F0;                           // temperature 0
     case 7: return 0x370;                           // temperature 1
-    case 6: return mic_value(ds);                   // AUX: the microphone
+    case 6:                                         // AUX: the microphone
+    {
+        u16 v = mic_value(ds);
+        if (hds_mic_hook) hds_mic_hook(ds, hds_bus_time_now(ds, 1), v);
+        return v;
+    }
     default: return 0;                              // battery
     }
 }
@@ -264,6 +415,8 @@ void hds_firmware_default(u8 *fw)
     fw[0x2F] = 0x00;                                   // Wi-Fi version
     fw[0x36] = 0x00; fw[0x37] = 0x09; fw[0x38] = 0xBF; fw[0x39] = 0x12; fw[0x3A] = 0x34; fw[0x3B] = 0x56;   // MAC
     hds_store_le16(fw + 0x3C, 0x3FFE);                 // enabled channels
+    hds_store_le16(fw + 0x3E, 0xFFFF);                 // "whatever flags" (GBATEK: usually FFFFh; NSMB's wireless library
+                                                       // sends no client data with 0000h)
     hds_store_le16(fw + 0x2A, hds_crc16(0x0000, fw + 0x2C, 0x138));
     for (i = 0; i < 2; i++)
     {
@@ -312,4 +465,15 @@ int hds_firmware_set_user(u8 *fw, int language, const char *nick)
         n++;
     }
     return n;
+}
+
+// This console's Wi-Fi address (GBATEK "DS Firmware Wifi Calibration Data": 036h, covered by the CRC at 02Ah over the
+// 02Ch area). Two consoles that play together need different ones. 0: the area is not valid, left alone.
+int hds_firmware_set_mac(u8 *fw, const u8 *mac)
+{
+    u32 n = hds_load_le16(fw + 0x2C);
+    if (n < 0x10 || n > 0x1D4 || hds_load_le16(fw + 0x2A) != hds_crc16(0x0000, fw + 0x2C, n)) return 0;
+    memcpy(fw + 0x36, mac, 6);
+    hds_store_le16(fw + 0x2A, hds_crc16(0x0000, fw + 0x2C, n));
+    return 1;
 }

@@ -38,6 +38,9 @@ void hds_gpu2d_reg_written(HdsDs *ds, int engine, u32 off);
 // (VRAM of engine B, the VRAM mapping), before its state is read or reset,
 // and at each frame end (ds->screen complete).
 void hds_gpu2d_sync(HdsDs *ds);
+// Before VRAMCNT of `bank` becomes `value` (the mapping may then change): a deferred frame goes on unless the
+// bank gives or will give its engine something else than BG extended palettes.
+void hds_gpu2d_vramcnt(HdsDs *ds, int bank, u8 value);
 // The same, engine B's worker only (a deferred frame stays deferred): the
 // bus before a write to engine B's VRAM, which the worker's lines read.
 void hds_gpu2d_sync_worker(HdsDs *ds);
@@ -74,7 +77,7 @@ void hds_gpu3d_line_wait_async(HdsDs *ds, int line);
 // main thread may help (hds_ds_set_gx_help) and one is left; 0: nothing drawn.
 int hds_gpu3d_help_step(HdsDs *ds);
 // 1: this frame's render was taken by the GPU sink (hds_ds_set_gpu3d).
-int hds_gpu3d_gpu_frame(HdsDs *ds);
+int hds_gpu3d_gpu_frame(HdsDs *ds, int pixels);
 // ARM9 I/O 4000320h-40006A3h (3D registers, GXFIFO, command ports, GXSTAT,
 // RAM_COUNT, test results, matrix reads). size 1, 2 or 4; aligned addresses.
 u32 hds_gpu3d_io_read(HdsDs *ds, u32 addr, int size);

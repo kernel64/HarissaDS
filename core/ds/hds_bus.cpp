@@ -97,7 +97,9 @@ void hds_vram_remap(HdsDs *ds)
 {
     int b;
     u32 off = 0;
-    hds_gpu2d_sync(ds);   // engine B's queued lines read the mapping
+    u16 was7[16];
+    memcpy(was7, ds->vramArm7, sizeof(was7));
+    hds_gpu2d_sync_worker(ds);   // queued 2D lines read the mapping (deferred ones: hds_gpu2d_vramcnt, or a sync by the caller)
     ds->vramGen++;
     memset(ds->vramBgA, 0, sizeof(ds->vramBgA));
     memset(ds->vramBgB, 0, sizeof(ds->vramBgB));
@@ -157,6 +159,8 @@ void hds_vram_remap(HdsDs *ds)
         for (p = 0; p < pages && start + p < tsize; p++)
             table[start + p] |= (u16)(1u << b);
     }
+    // the ARM7's recompiler holds code and fast pages from its VRAM (only the ARM7 writes a bank while it has it)
+    if (ds->jitDomain && memcmp(was7, ds->vramArm7, sizeof(was7))) hds_jit_remap(&ds->arm7);
     (void)s_dummy;
 }
 
@@ -223,7 +227,18 @@ static void vram_write(HdsDs *ds, u16 *table, int page, u32 addr, u32 v, int siz
             if (size == 4) hds_store_le32(p, v);
             else if (size == 2) hds_store_le16(p, (u16)v);
             else p[0] = (u8)v;
+            if (table == ds->vramArm7 && ds->jitDomain) hds_jit_domain_wrote(ds->jitDomain, p);
         }
+}
+
+// Where the ARM7's VRAM page at `addr` is, when one bank alone is there (two overlap: their OR is read), else NULL.
+static u8 *vram7_ptr(HdsDs *ds, u32 addr)
+{
+    int page = (addr >> 14) & 15, b;
+    u16 mask = ds->vramArm7[page];
+    if (!mask || (mask & (mask - 1))) return 0;
+    for (b = 0; !(mask & 1); b++) mask >>= 1;
+    return vram_ptr(ds, ds->vramArm7, page, b, addr);
 }
 
 // Reads VRAM as the 2D/3D engines see it (used by the renderers too).
@@ -912,6 +927,7 @@ static const u8 *jit_code_at(void *user, HdsArm *cpu, u32 a, u32 *avail)
         case 0x00: if (a < HDS_BIOS7_SIZE) p = ds->bios7 + a; break;
         case 0x02: p = ds->mainRam + (a & (HDS_MAIN_RAM_SIZE - 1)); break;
         case 0x03: p = swram7(ds, a); break;
+        case 0x06: p = vram7_ptr(ds, a); break;   // (the SDK's wireless library can run from there: Mario Kart DS)
         }
     *avail = p ? left : 0;
     return p;
@@ -957,6 +973,12 @@ static void jit_fill(void *user, HdsArm *cpu, HdsJitPage *rd, HdsJitPage *wr, u3
         {
             if ((a >> 24) == 0x02) e = jit_page(ds->mainRam + (a & (HDS_MAIN_RAM_SIZE - 1)), R_MAIN);
             else if ((a >> 24) == 0x03) e = jit_page(swram7(ds, a), R_FAST);
+            else if ((a >> 24) == 0x06)
+            {
+                rd[pg] = jit_page(vram7_ptr(ds, a), 3);
+                wr[pg] = 0;   // (stores count in vramPageGen)
+                continue;
+            }
         }
         rd[pg] = e;
         wr[pg] = e;
@@ -1151,7 +1173,7 @@ static int jit_attach(HdsDs *ds, HdsArm *cpu, u32 bytes)
         {
             int r = c == 0 ? R_TCM : c == 1 ? R_MAIN : c == 2 ? R_FAST : R_NONE;
             if (cpu == &ds->arm9) cfg.cost[c][i] = c == 3 ? s_t9cache[i] : s_t9data[r][i];   // 3: D-cached
-            else cfg.cost[c][i] = s_t7data[r][i];
+            else cfg.cost[c][i] = s_t7data[c == 3 ? R_VRAM : r][i];   // 3: the ARM7's VRAM
             if (r == R_MAIN && c != 3 && !(i & 1) && ds->refTiming) cfg.cost[c][i] -= cpu == &ds->arm9 ? 2 : 1;
         }
     cfg.scanFirst = 0;
@@ -1233,6 +1255,7 @@ int hds_ds_jit_enable(HdsDs *ds, u32 codeBytes9, u32 codeBytes7)
     hds_jit_domain_add_memory(ds->jitDomain, ds->swram, HDS_SWRAM_SIZE);
     hds_jit_domain_add_memory(ds->jitDomain, ds->wram7, HDS_WRAM7_SIZE);
     hds_jit_domain_add_memory(ds->jitDomain, ds->itcm, HDS_ITCM_SIZE);
+    hds_jit_domain_add_memory(ds->jitDomain, ds->vram + 0x40000, 0x40000);   // banks C and D (the ARM7's when mapped there)
     jit_map_key(ds, ds->jitMapKey);
     if ((codeBytes9 && jit_attach(ds, &ds->arm9, codeBytes9)) || (codeBytes7 && jit_attach(ds, &ds->arm7, codeBytes7)))
     {

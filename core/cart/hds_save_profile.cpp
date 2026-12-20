@@ -154,3 +154,29 @@ int hds_save_profile_find(const char *text, const char *gameCode, int *kind, u32
     }
     return found != 0;
 }
+
+int hds_save_choose(const char *profiles, const char *chip, u32 savSize, const char *gameCode, int *kind, u32 *size)
+{
+    static const u32 eeprom[3] = { 512, 0x2000, 0x10000 };
+    u32 s;
+    int i;
+    *kind = HDS_SAVE_AUTO;
+    *size = 0;
+    if (hds_save_profile_find(profiles, gameCode, kind, size, 0)) return HDS_SAVE_FROM_PROFILE;
+    if (hds_save_profile_find(chip, gameCode, kind, size, 0)) return HDS_SAVE_FROM_CHIP;
+    for (i = 0; i < 3; i++)
+        if (savSize >= eeprom[i] && savSize - eeprom[i] < 256)
+        {
+            *kind = HDS_SAVE_EEPROM;
+            *size = eeprom[i];
+            return HDS_SAVE_FROM_SIZE;
+        }
+    for (s = 0x8000; s <= 0x800000; s <<= 1)
+        if (s != 0x10000 && savSize >= s && savSize - s < 256)
+        {
+            *kind = s == 0x8000 ? HDS_SAVE_FRAM : s == 0x20000 ? HDS_SAVE_EEPROM : HDS_SAVE_FLASH;
+            *size = s;
+            return HDS_SAVE_FROM_SIZE;
+        }
+    return HDS_SAVE_FROM_NOTHING;
+}

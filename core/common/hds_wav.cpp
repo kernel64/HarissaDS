@@ -1,4 +1,5 @@
-// RIFF WAVE reader (hds_wav.h).
+// RIFF WAVE reader and mono 16-bit writer (hds_wav.h).
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -80,4 +81,40 @@ int hds_wav_decode(const u8 *d, u32 size, s16 **pcm, u32 *count, u32 *rate, cons
     *count = n;
     *rate = sr;
     return 0;
+}
+
+u32 hds_wav_header_mono16(u8 *out, u32 count, u32 rate)
+{
+    u32 bytes = count * 2;
+    memcpy(out, "RIFF", 4);
+    hds_store_le32(out + 4, 36 + bytes);
+    memcpy(out + 8, "WAVEfmt ", 8);
+    hds_store_le32(out + 16, 16);
+    hds_store_le16(out + 20, 1);          // PCM
+    hds_store_le16(out + 22, 1);          // mono
+    hds_store_le32(out + 24, rate);
+    hds_store_le32(out + 28, rate * 2);   // bytes a second
+    hds_store_le16(out + 32, 2);          // block
+    hds_store_le16(out + 34, 16);         // bits
+    memcpy(out + 36, "data", 4);
+    hds_store_le32(out + 40, bytes);
+    return 44;
+}
+
+int hds_wav_write_mono16(const char *path, const s16 *pcm, u32 count, u32 rate)
+{
+    u8 head[44], buf[1024];
+    u32 i = 0;
+    FILE *f = fopen(path, "wb");
+    if (!f) return -1;
+    hds_wav_header_mono16(head, count, rate);
+    fwrite(head, 1, 44, f);
+    while (i < count)
+    {
+        u32 k, n = count - i > 512 ? 512 : count - i;
+        for (k = 0; k < n; k++) hds_store_le16(buf + k * 2, (u16)pcm[i + k]);
+        if (fwrite(buf, 2, n, f) != n) { fclose(f); return -1; }
+        i += n;
+    }
+    return fclose(f) == 0 ? 0 : -1;
 }

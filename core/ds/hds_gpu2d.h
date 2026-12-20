@@ -72,6 +72,12 @@ struct Gpu2dEngine
     int palSnaps, palSnapLines;     // palette snapshots taken this frame, and the recorded lines that have theirs
     HdsG2dLine rec[192];
     u8 palSnap[HDS_G2D_PAL_SNAPS][0x400];
+    int objPalSnaps, objPalSnapLines;   // the same for the OBJ palette
+    u8 objPalSnap[HDS_G2D_OBJPAL_SNAPS][0x200];
+    u8 replayPal[0x400];            // the palettes of the recorded line being rendered, when one is a snapshot
+    int extSnaps, extSnapLines;     // the same for the BG extended palettes (a VRAMCNT write re-allocates their bank)
+    u8 extAvail[HDS_G2D_EXT_SNAPS]; // per snapshot: bit n, slot n allocated
+    u8 extSnap[HDS_G2D_EXT_SNAPS][4][0x2000];
 };
 
 struct HdsGpu2d

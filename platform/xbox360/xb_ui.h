@@ -151,6 +151,8 @@ struct UiInput
 // Fills st with its state; -1 when no controller is there.
 int UiFrontPad(XINPUT_STATE *st);
 void UiInputInit(UiInput *in);
+// Called by every UiInputPoll (once a menu frame), NULL: none (the player keeps a wireless link alive in menus).
+void UiSetIdleHook(void (*fn)(void));
 WORD UiInputPoll(UiInput *in);   // XINPUT_GAMEPAD_* bits newly pressed (or repeating)
 // The triggers as buttons in UiInputPoll's answer (bits XInput leaves free),
 // with the same auto-repeat (from HarissaDC).

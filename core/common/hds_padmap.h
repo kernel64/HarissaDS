@@ -60,6 +60,7 @@ enum
     HDS_ACT_SLOWMO,        // slow motion on / off
     HDS_ACT_LID,           // close / open the lid
     HDS_ACT_TAP1, HDS_ACT_TAP2, HDS_ACT_TAP3, HDS_ACT_TAP4,   // the stylus at a stored point while held
+    HDS_ACT_TALK,          // the real microphone heard only while held (Settings: activation "While Talk is held")
     HDS_ACT_QUIT,
     HDS_ACT_COUNT
 };

@@ -972,11 +972,15 @@ static WORD script_poll(void)
     return b;
 }
 
+static void (*s_idleHook)(void);
+void UiSetIdleHook(void (*fn)(void)) { s_idleHook = fn; }
+
 WORD UiInputPoll(UiInput *in)
 {
     XINPUT_STATE st;
     WORD b = 0, down;
     DWORD now = GetTickCount();
+    if (s_idleHook) s_idleHook();
     if (g_uiPadScript[0]) return script_poll();
     if (UiFrontPad(&st) >= 0) b = menu_buttons(&st.Gamepad);
     down = b & ~in->prev;

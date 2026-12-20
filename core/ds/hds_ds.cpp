@@ -78,6 +78,13 @@ static void line_event(HdsDs *ds)
     s64 t = ds->evTime[HDS_EV_LINE];
     int cpu;
     ds->line = (ds->line + 1) % HDS_LINES;
+    if (ds->vcount)
+    {
+        // a written VCOUNT counts from the line after the write (GBATEK: linked consoles align their frames by it in
+        // V-Blank, lines 202-212)
+        if (ds->line) ds->line = ds->vcount - 1;
+        ds->vcount = 0;
+    }
     ds->lineStart = t / 2;
     ds->inHblank9 = ds->inHblank7 = 0;
     for (cpu = 0; cpu < 2; cpu++)
@@ -560,11 +567,13 @@ void hds_ds_destroy(HdsDs *ds)
     if (!ds) return;
     hds_gpu2d_sync(ds);   // the 2D worker reads VRAM until its lines are done
     hds_gpu3d_sync(ds);   // the 3D worker reads VRAM until its frame is done
+    hds_ds_set_air(ds, 0);
     hds_ds_jit_disable(ds);
     if (ds->mainRam) hds_big_free(ds->mainRam);
     free(ds->vram);
     free(ds->firmware);
     free(ds->micClip);
+    free(ds->micRing);
     free(ds->puMap9);
     hds_cart_rom_free(&ds->cart);
     free(ds->cart.save);
@@ -821,7 +830,7 @@ void hds_ds_set_gpu3d(HdsDs *ds, int (*sink)(void *user, const struct HdsGxRende
     ds->gpu3dUser = user;
 }
 
-void hds_ds_set_gpu3d_join(HdsDs *ds, void (*join)(void *user))
+void hds_ds_set_gpu3d_join(HdsDs *ds, int (*join)(void *user))
 {
     hds_gpu3d_sync(ds);
     ds->gpu3dJoin = join;
@@ -917,6 +926,7 @@ void hds_ds_reset(HdsDs *ds, int directBoot)
 {
     int ev;
     if (ds->hleBios) directBoot = 1;   // the built-in BIOS cannot boot the firmware
+    ds->micFresh = 1;                  // the live microphone stream re-anchors at its next push
     hds_gpu2d_sync(ds);   // the 2D worker reads VRAM until its lines are done
     hds_gpu3d_sync(ds);   // the 3D worker reads VRAM until its frame is done
     memset(ds->mainRam, 0, HDS_MAIN_RAM_SIZE);
@@ -949,6 +959,7 @@ void hds_ds_reset(HdsDs *ds, int directBoot)
     ds->divNumer = ds->divDenom = ds->divResult = ds->divRem = ds->sqrtParam = 0;
     ds->sqrtResult = 0;
     ds->frames = 0;
+    hds_gpu2d_sync(ds);
     hds_vram_remap(ds);
 
     hds_arm_reset(&ds->arm9, 5, 0);
@@ -966,6 +977,7 @@ void hds_ds_reset(HdsDs *ds, int directBoot)
                       ds->arm9.bus.codeCost(&ds->arm9, ds->arm9.r[15] - 4, 0);
     ds->arm7.cycles = 0;
     ds->line = 0;
+    ds->vcount = 0;
     ds->lineStart = 0;
     ds->inHblank9 = ds->inHblank7 = 0;
     ds->evTime[HDS_EV_LINE] = 2 * HDS_LINE_CYCLES;

@@ -195,7 +195,7 @@ static void vram_cnt_write(HdsDs *ds, int bank, u8 v)
     static const u8 mask[9] = { 0x9B, 0x9B, 0x9F, 0x9F, 0x87, 0x9F, 0x9F, 0x83, 0x83 };
     v &= mask[bank];
     if (ds->vramcnt[bank] == v) return;
-    hds_gpu2d_sync(ds);               // engine B's queued lines read VRAMCNT (extended palettes)
+    hds_gpu2d_vramcnt(ds, bank, v);   // the 2D engines' queued or deferred lines read the mapping
     hds_gpu3d_vramcnt(ds, bank, v);   // texture VRAM: the 3D worker's render ends first
     ds->vramcnt[bank] = v;
     hds_vram_remap(ds);
@@ -302,7 +302,12 @@ static void io_write16(HdsDs *ds, int cpu, u32 addr, u16 v, u16 mask)
         old = io->dispstat;
         io->dispstat = (u16)((old & ~(mask & 0xFFB8)) | (v & mask & 0xFFB8));
         return;
-    case 0x006: return;   // VCOUNT writes (for linked consoles) not emulated
+    case 0x006:
+        // VCOUNT: the value of the next line (SDK GX_SetVCount: "takes effect when the V-Counter is updated", lines 202-211,
+        // never ahead; the wireless library uses it to keep linked consoles in step, NSMB writes its current line = one more line)
+        v = (u16)((ds->line & ~mask) | (v & mask)) & 0x1FF;
+        if (v < HDS_LINES) ds->vcount = (u16)(v + 1);
+        return;
     case 0x132: io->keycnt = (u16)((io->keycnt & ~mask) | (v & mask & 0xC3FF)); key_irq_check(ds, cpu); return;
     case 0x180: hds_ipc_sync_write(ds, cpu, (u16)((hds_ipc_sync_read(ds, cpu) & ~mask) | (v & mask))); return;
     case 0x184: hds_ipc_fifocnt_write(ds, cpu, (u16)((io->ipcFifoCnt & ~mask) | (v & mask))); return;

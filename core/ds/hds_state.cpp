@@ -871,6 +871,7 @@ int hds_state_load_ex(HdsDs *ds, const u8 *data, u32 size, int flags)
     }
 
     // Derived state
+    hds_gpu2d_sync(ds);
     hds_vram_remap(ds);
     hds_mem_init(ds);          // bus callbacks, code fetch cache invalidated
     hds_fetch_invalidate(ds);

@@ -1198,7 +1198,8 @@ static void render_join(Gpu3d *g)
 // The GPU sink's work on the render input ends (hds_ds_set_gpu3d_join)
 static HDS_INLINE void sink_join(HdsDs *ds)
 {
-    if (ds->gpu3dJoin) ds->gpu3dJoin(ds->gpu3dUser);
+    // (1: the sink could not draw the frame it took, its pixels stay to be rendered: softPending)
+    if (ds->gpu3dJoin && ds->gpu3dJoin(ds->gpu3dUser)) G(ds)->gpuFrame = 0;
 }
 
 static void render_frame_in(HdsDs *ds);
@@ -1570,10 +1571,14 @@ const HdsGxRenderIn *hds_ds_gpu3d_job(HdsDs *ds)
     return &g->job;
 }
 
-int hds_gpu3d_gpu_frame(HdsDs *ds)
+int hds_gpu3d_gpu_frame(HdsDs *ds, int pixels)
 {
     Gpu3d *g = G(ds);
-    return g && g->frameValid && g->gpuFrame;
+    if (!g || !g->frameValid || !g->gpuFrame) return 0;
+    sink_join(ds);
+    if (g->gpuFrame) return 1;
+    if (pixels) hds_gpu3d_need(ds, 191);   // taken, not drawn: the software render, whole
+    return 0;
 }
 
 void hds_gpu3d_sync(HdsDs *ds)

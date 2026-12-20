@@ -22,7 +22,7 @@ void xb_audio_set_volume(int percent);
 int xb_audio_target_ms(void);
 void xb_audio_shutdown(void);
 // Time stretching (pitch kept) while the emulation runs below full speed
-// (harissacube.ini audiostretch=1): continuous sound instead of cuts.
+// (ini audiostretch=, default 1), instead of a slower playback rate.
 void xb_audio_set_stretch(int on);
 // The AI sink (HdsSystem::aiSink).
 void xb_audio_sink(void *user, const u8 *samples, u32 len, u32 rate);

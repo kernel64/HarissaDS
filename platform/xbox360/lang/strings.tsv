@@ -10,6 +10,10 @@ Stacked	Superposés	Übereinander	Sovrapposti	Apiladas	Empilhadas	متراصّت
 Side by side	Côte à côte	Nebeneinander	Affiancati	Lado a lado	Lado a lado	جنبًا إلى جنب	横並び
 Top screen large	Écran du haut agrandi	Oberer Bildschirm groß	Schermo superiore grande	Pantalla superior grande	Ecrã superior grande	الشاشة العلوية كبيرة	上画面を大きく
 Bottom screen large	Écran du bas agrandi	Unterer Bildschirm groß	Schermo inferiore grande	Pantalla inferior grande	Ecrã inferior grande	الشاشة السفلية كبيرة	下画面を大きく
+Top screen only	Écran du haut seul	Nur oberer Bildschirm	Solo schermo superiore	Solo pantalla superior	Só o ecrã superior	الشاشة العلوية فقط	上画面のみ
+Bottom screen only	Écran du bas seul	Nur unterer Bildschirm	Solo schermo inferiore	Solo pantalla inferior	Só o ecrã inferior	الشاشة السفلية فقط	下画面のみ
+No Action Replay codes in\n%s	Aucun code Action Replay dans\n%s	Keine Action-Replay-Codes in\n%s	Nessun codice Action Replay in\n%s	No hay códigos Action Replay en\n%s	Sem códigos Action Replay em\n%s	لا توجد رموز Action Replay في\n%s	Action Replay のコードがありません：\n%s
+Cannot write the save file	Impossible d'écrire la sauvegarde	Spielstand kann nicht geschrieben werden	Impossibile scrivere il salvataggio	No se puede escribir la partida guardada	Não é possível escrever o jogo guardado	تعذّرت كتابة ملف الحفظ	セーブファイルを書き込めません
 Book (held left)	Livre (tenu à gauche)	Buch (links gehalten)	Libro (tenuto a sinistra)	Libro (sujeto a la izquierda)	Livro (segurado à esquerda)	كتاب (يُمسك باليسار)	ブック（左持ち）
 Book (held right)	Livre (tenu à droite)	Buch (rechts gehalten)	Libro (tenuto a destra)	Libro (sujeto a la derecha)	Livro (segurado à direita)	كتاب (يُمسك باليمين)	ブック（右持ち）
 Auto	Auto	Auto	Auto	Auto	Auto	تلقائي	自動
@@ -68,8 +72,8 @@ A / DPAD:Change|LB / RB:Page|B:Back	A / DPAD:Changer|LB / RB:Page|B:Retour	A / D
 A:Set|Y:Second|X:Clear|START:Turbo|B:Back	A:Définir|Y:Deuxième|X:Effacer|START:Turbo|B:Retour	A:Setzen|Y:Zweite|X:Löschen|START:Turbo|B:Zurück	A:Imposta|Y:Secondo|X:Cancella|START:Turbo|B:Indietro	A:Asignar|Y:Segundo|X:Borrar|START:Turbo|B:Volver	A:Definir|Y:Segundo|X:Limpar|START:Turbo|B:Voltar	A:تعيين|Y:ثانٍ|X:مسح|START:تكرار سريع|B:رجوع	A:設定|Y:2つ目|X:消去|START:連射|B:戻る
 A:Set|Y:Second|X:Clear|LT:Point = stylus|B:Back	A:Définir|Y:Deuxième|X:Effacer|LT:Point = stylet|B:Retour	A:Setzen|Y:Zweite|X:Löschen|LT:Punkt = Stift|B:Zurück	A:Imposta|Y:Secondo|X:Cancella|LT:Punto = stilo|B:Indietro	A:Asignar|Y:Segundo|X:Borrar|LT:Punto = lápiz|B:Volver	A:Definir|Y:Segundo|X:Limpar|LT:Ponto = caneta|B:Voltar	A:تعيين|Y:ثانٍ|X:مسح|LT:النقطة = القلم|B:رجوع	A:設定|Y:2つ目|X:消去|LT:位置 = タッチペン|B:戻る
 A:Set|Y:Second|X:Clear|B:Back	A:Définir|Y:Deuxième|X:Effacer|B:Retour	A:Setzen|Y:Zweite|X:Löschen|B:Zurück	A:Imposta|Y:Secondo|X:Cancella|B:Indietro	A:Asignar|Y:Segundo|X:Borrar|B:Volver	A:Definir|Y:Segundo|X:Limpar|B:Voltar	A:تعيين|Y:ثانٍ|X:مسح|B:رجوع	A:設定|Y:2つ目|X:消去|B:戻る
-Exact	Exact	Exakt	Esatto	Exacto	Exato	دقيق	正確
-Fast	Rapide	Schnell	Veloce	Rápido	Rápido	سريع	高速
+Exact (can be slow)	Exact (peut être lent)	Exakt (kann langsam sein)	Esatto (può essere lento)	Exacto (puede ser lento)	Exato (pode ser lento)	دقيق (قد يكون بطيئًا)	正確（遅い場合あり）
+Recommended mode	Mode recommandé	Empfohlener Modus	Modalità consigliata	Modo recomendado	Modo recomendado	الوضع الموصى به	おすすめモード
 FPS	IPS	FPS	FPS	FPS	FPS	إطار/ث	FPS
 Full	Complet	Voll	Completo	Completo	Completo	كامل	詳細
 %.0f FPS  %.0f %%	%.0f IPS  %.0f %%	%.0f FPS  %.0f %%	%.0f FPS  %.0f %%	%.0f FPS  %.0f %%	%.0f FPS  %.0f %%	%.0f إطار/ث  %.0f %%	%.0f FPS  %.0f %%
@@ -98,6 +102,7 @@ Settings	Paramètres	Einstellungen	Impostazioni	Ajustes	Definições	الإعد�
 Language	Langue	Sprache	Lingua	Idioma	Idioma	اللغة	言語
 Screen layout	Disposition des écrans	Bildschirmanordnung	Disposizione degli schermi	Disposición de pantallas	Disposição dos ecrãs	ترتيب الشاشتين	画面の配置
 Screen filter	Filtre d'écran	Bildschirmfilter	Filtro dello schermo	Filtro de pantalla	Filtro do ecrã	مرشّح الشاشة	画面フィルター
+Screen effect	Effet d'écran	Bildschirmeffekt	Effetto schermo	Efecto de pantalla	Efeito do ecrã	تأثير الشاشة	画面エフェクト
 DS screen colours	Couleurs de l'écran DS	DS-Bildschirmfarben	Colori dello schermo DS	Colores de la pantalla DS	Cores do ecrã DS	ألوان شاشة DS	DS画面の色合い
 LCD ghosting (blend frames)	Rémanence LCD (fondu d'images)	LCD-Nachleuchten (Bilder mischen)	Scia LCD (fusione dei fotogrammi)	Estela LCD (mezcla de fotogramas)	Rasto LCD (mistura de fotogramas)	أثر شاشة LCD (مزج الإطارات)	液晶の残像（フレーム合成）
 Gap between the screens	Écart entre les écrans	Abstand zwischen den Bildschirmen	Spazio tra gli schermi	Separación entre pantallas	Espaço entre os ecrãs	المسافة بين الشاشتين	画面の間隔
@@ -292,3 +297,36 @@ Preparing the game	Préparation du jeu	Spiel wird vorbereitet	Preparazione del g
 A zipped game over 128 MB is unpacked to the hard disk once (game:\\romcache\\).	Un jeu zippé de plus de 128 Mo est décompressé une seule fois sur le disque dur (game:\\romcache\\).	Ein gepacktes Spiel über 128 MB wird einmalig auf die Festplatte entpackt (game:\\romcache\\).	Un gioco compresso oltre 128 MB viene estratto una sola volta sul disco rigido (game:\\romcache\\).	Un juego comprimido de más de 128 MB se descomprime una sola vez en el disco duro (game:\\romcache\\).	Um jogo compactado com mais de 128 MB é descompactado uma única vez no disco rígido (game:\\romcache\\).	تُفكّ اللعبة المضغوطة التي يتجاوز حجمها 128 ميغابايت على القرص الصلب مرة واحدة فقط (game:\\romcache\\).	128 MBを超えるZIPのゲームは、ハードディスクに一度だけ展開されます (game:\\romcache\\)。
 Not enough free space on the hard disk to unpack this game (%u MB needed).	Pas assez d'espace libre sur le disque dur pour décompresser ce jeu (%u Mo nécessaires).	Nicht genug freier Speicher auf der Festplatte, um dieses Spiel zu entpacken (%u MB benötigt).	Spazio libero insufficiente sul disco rigido per estrarre questo gioco (servono %u MB).	No hay espacio libre suficiente en el disco duro para descomprimir este juego (se necesitan %u MB).	Não há espaço livre suficiente no disco rígido para descompactar este jogo (são necessários %u MB).	لا توجد مساحة حرة كافية على القرص الصلب لفك هذه اللعبة (المطلوب %u ميغابايت).	このゲームを展開するための空き容量がハードディスクに足りません (%u MB必要)。
 Cannot unpack this game (damaged .zip or hard disk error).	Impossible de décompresser ce jeu (.zip endommagé ou erreur du disque dur).	Dieses Spiel kann nicht entpackt werden (beschädigte .zip oder Festplattenfehler).	Impossibile estrarre questo gioco (.zip danneggiato o errore del disco rigido).	No se puede descomprimir este juego (.zip dañado o error del disco duro).	Não é possível descompactar este jogo (.zip danificado ou erro do disco rígido).	تعذّر فك هذه اللعبة (ملف .zip تالف أو خطأ في القرص الصلب).	このゲームを展開できません (.zipの破損またはハードディスクのエラー)。
+Talk (microphone, hold)	Parler (micro, maintenir)	Sprechen (Mikrofon, halten)	Parlare (microfono, tenere)	Hablar (micrófono, mantener)	Falar (microfone, manter)	التحدث (الميكروفون، مع الضغط)	話す（マイク、長押し）
+Source	Source	Quelle	Sorgente	Fuente	Fonte	المصدر	入力元
+Button only	Bouton seulement	Nur Taste	Solo pulsante	Solo botón	Só botão	الزر فقط	ボタンのみ
+Kinect	=	=	=	=	=	=	=
+Headset	Casque-micro	Headset	Cuffie con microfono	Auriculares	Headset	سماعة الرأس	ヘッドセット
+USB microphone	Micro USB	USB-Mikrofon	Microfono USB	Micrófono USB	Microfone USB	ميكروفون USB	USBマイク
+Automatic	Automatique	Automatisch	Automatico	Automático	Automático	تلقائي	自動
+Status	État	Status	Stato	Estado	Estado	الحالة	状態
+Not connected	Non connecté	Nicht verbunden	Non collegato	No conectado	Não conectado	غير متصل	未接続
+Not available on this dashboard (%d)	Non disponible avec ce dashboard (%d)	Mit diesem Dashboard nicht verfügbar (%d)	Non disponibile con questa dashboard (%d)	No disponible con este dashboard (%d)	Não disponível nesta dashboard (%d)	غير متاح مع إصدار النظام هذا (%d)	このダッシュボードでは使用できません (%d)
+Starting	Démarrage	Wird gestartet	Avvio	Iniciando	A iniciar	جارٍ التشغيل	起動中
+Ready	Prêt	Bereit	Pronto	Listo	Pronto	جاهز	準備完了
+Error	Erreur	Fehler	Errore	Error	Erro	خطأ	エラー
+Sign in a profile	Connectez un profil	Profil anmelden	Accedi con un profilo	Inicia sesión con un perfil	Inicie sessão num perfil	سجّل الدخول بملف شخصي	プロフィールでサインイン
+Only during a game	Seulement en jeu	Nur im Spiel	Solo durante un gioco	Solo durante una partida	Só durante um jogo	أثناء اللعب فقط	ゲーム中のみ
+Button sound	Son du bouton	Tastenklang	Suono del pulsante	Sonido del botón	Som do botão	صوت الزر	ボタンの音
+Activation	Activation	Aktivierung	Attivazione	Activación	Ativação	التفعيل	有効化
+Always on	Toujours actif	Immer an	Sempre attivo	Siempre activo	Sempre ativo	مفعّل دائمًا	常にオン
+While Talk is held	Tant que Parler est maintenu	Solange Sprechen gehalten wird	Finché Parlare è tenuto	Mientras se mantiene Hablar	Enquanto Falar estiver premido	أثناء الضغط على التحدث	「話す」を押している間
+Gain	Gain	Verstärkung	Guadagno	Ganancia	Ganho	الكسب	ゲイン
+Noise gate	Seuil de bruit	Rauschsperre	Soglia del rumore	Puerta de ruido	Porta de ruído	بوابة الضجيج	ノイズゲート
+Blow detection	Détection du souffle	Pusteerkennung	Rilevamento del soffio	Detección de soplido	Deteção de sopro	كشف النفخ	息の検出
+Low	Bas	Niedrig	Basso	Bajo	Baixo	منخفض	低
+Medium	Moyen	Mittel	Medio	Medio	Médio	متوسط	中
+High	Élevé	Hoch	Alto	Alto	Alto	مرتفع	高
+Level	Niveau	Pegel	Livello	Nivel	Nível	المستوى	レベル
+Microphone: %s	Microphone : %s	Mikrofon: %s	Microfono: %s	Micrófono: %s	Microfone: %s	الميكروفون: %s	マイク：%s
+Wireless	Sans fil	Drahtlos	Wireless	Inalámbrico	Sem fios	الاتصال اللاسلكي	ワイヤレス
+Xbox consoles on my network	Consoles Xbox de mon réseau	Xbox-Konsolen in meinem Netzwerk	Console Xbox nella mia rete	Consolas Xbox de mi red	Consolas Xbox da minha rede	أجهزة Xbox على شبكتي	同じネットワークのXbox
+Wireless: applies at the next start	Sans fil : appliqué au prochain démarrage	Drahtlos: gilt ab dem nächsten Start	Wireless: applicato al prossimo avvio	Inalámbrico: se aplica en el próximo inicio	Sem fios: aplicado no próximo arranque	الاتصال اللاسلكي: يُطبّق عند التشغيل القادم	ワイヤレス：次の起動から有効です
+Linked to %s	Connecté à %s	Verbunden mit %s	Collegato a %s	Conectado a %s	Ligado a %s	متصل بجهاز %s	%sと接続しました
+Wireless link lost	Liaison sans fil perdue	Drahtlose Verbindung verloren	Collegamento wireless perso	Conexión inalámbrica perdida	Ligação sem fios perdida	انقطع الاتصال اللاسلكي	ワイヤレス接続が切れました
+Not while linked to another console	Impossible pendant une liaison avec une autre console	Nicht während einer Verbindung mit einer anderen Konsole	Non durante un collegamento con un'altra console	No mientras hay conexión con otra consola	Não durante uma ligação a outra consola	غير متاح أثناء الاتصال بجهاز آخر	他の本体と接続中はできません

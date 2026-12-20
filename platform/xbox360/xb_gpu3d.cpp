@@ -516,9 +516,11 @@ static u64 s_exGroups, s_exGroupPx;
 static IDirect3DSurface9 *s_auxRt, *s_aux2Rt;
 static IDirect3DTexture9 *s_auxTex, *s_aux2Tex, *s_belowTex, *s_fogTab[2];
 // the layer under the edges' depth and fog flag (its fog in the packing pass), and the copies of the top's depth that
-// the anti-aliasing pass tests translucent pixels against (SNAP_MAX slots of 256 x 192: 8 x 5 in 2048 x 1024)
-static IDirect3DTexture9 *s_belowAuxTex, *s_snapTex;
-#define SNAP_MAX 40
+// the anti-aliasing pass tests translucent pixels against (slots of 256 x 192, 8 x 5 in a 2048 x 1024 texture; the
+// textures after the first are made when a frame needs them: Sonic Rush's Water Palace takes 86 slots)
+static IDirect3DTexture9 *s_belowAuxTex, *s_snapTex[3];
+#define SNAP_PER_TEX 40
+#define SNAP_MAX (SNAP_PER_TEX * 3)
 static u64 s_exSnapOver;
 static u32 s_exSnapMax;
 static IDirect3DPixelShader9 *s_psPackX;
@@ -538,6 +540,31 @@ static int s_exReorder = 1;
 static int s_exAaLevel = 1;   // A/B: anti-aliasing pass copies per level (1) or per strict level (0)
 static u64 s_exReordered;
 static int s_exNoAa;   // debug (ini gpu3dexactnoaa=1): no anti-aliasing layer pass (not exact; to measure its cost)
+static int s_exHiz = 1;   // exact mode: hierarchical Z updated as D3D likes (1) or left alone (0, ini gpu3dhiz=)
+static int s_exHis = 1;   // anti-aliasing pass: hi-stencil culls the tiles without an edge pixel (ini gpu3dexacthis=)
+static IDirect3DPixelShader9 *s_psAaMask;   // marks the pixels the anti-aliasing pass leaves out (stencil 0xFF)
+// The GPU hung for good, now and then, in the first group copy (a Resolve) of the anti-aliasing pass, right after the redraw of
+// every opaque polygon (NSMB's menu, 2026-12-17; more often with the hi-stencil pass, without it too). Waits in the command
+// stream before the copy did not help (nor the whole picture copied, depth / stencil off, no depth surface); a wait of the
+// CPU for an idle GPU did, and a small draw that writes nothing in between, which costs nothing: aa_quiet_draw.
+// Test (ini gpu3daafence=1): GPU fences in that pass for the last 4 frames, printed after a hang; the first one the GPU did not
+// reach says which work hangs. [0] before the opaque redraw, [1] after it, [2] after the first group copy, [3] end. With
+// them the hang came more often too (8 in 643 replays of the scene); with the draw none in 2400 (1000 of them without fences).
+static int s_exAaFence;
+static int s_exAaQuiet = 1;   // ini gpu3daaquiet=0: without that draw (to see the hang again)
+static DWORD s_aaFence[4][4];
+static u32 s_aaFrame;
+#define AA_FENCE(k) do { if (s_exAaFence) s_aaFence[s_aaFrame & 3][k] = s_dev->InsertFence(); } while (0)
+void xb_gpu3d_log_aa_fences(void)
+{
+    int f;
+    for (f = 3; s_exAaFence && f >= 0; f--)
+    {
+        const DWORD *p = s_aaFence[(s_aaFrame - (u32)f) & 3];
+        HDS_ERROR("[gpuhang] AA pass of frame -%d: before the redraw 0x%x, after it 0x%x, after the first copy 0x%x, end 0x%x",
+                  f, (unsigned)p[0], (unsigned)p[1], (unsigned)p[2], (unsigned)p[3]);
+    }
+}
 static u64 s_exBandQuads;
 
 // 32 bytes: no float conversion on the CPU (an int-to-float conversion is a
@@ -613,6 +640,22 @@ void xb_gpu3d_set_exact_noaa(int on)
     s_exNoAa = on ? 1 : 0;
 }
 
+void xb_gpu3d_set_hiz(int on)
+{
+    s_exHiz = on ? 1 : 0;
+}
+
+void xb_gpu3d_set_aa_test(int fences, int quiet)
+{
+    s_exAaFence = fences;
+    s_exAaQuiet = quiet;
+}
+
+void xb_gpu3d_set_exact_his(int on)
+{
+    s_exHis = on ? 1 : 0;
+}
+
 void xb_gpu3d_set_exact_debug(int mode)
 {
     s_exactDbg = mode;
@@ -659,6 +702,24 @@ static int exact_init(void)
         free(code);
     }
     free(src);
+    {
+        // the anti-aliasing pass's mask: the pixels it leaves out (third target's coverage 31: no edge, or a
+        // translucent pixel on top), the same test as ps_exact's cPass.x branch; positions as vs_main's
+        static const char aaMask[] =
+            "sampler sAux2 : register(s3);\n"
+            "float4 ps_aa_mask(float4 tc : TEXCOORD0) : COLOR0\n"
+            "{\n"
+            "    float2 px = floor(tc.xy + 0.5f);\n"
+            "    float4 w0 = tex2Dlod(sAux2, float4((px + 0.5f) / 256.0f, 0.0f, 0.0f));\n"
+            "    clip(w0.r - 0.98f);\n"
+            "    return float4(0.0f, 0.0f, 0.0f, 0.0f);\n"
+            "}\n";
+        if ((code = compile_src(aaMask, "ps_aa_mask", "ps_3_0")) != NULL)
+        {
+            s_dev->CreatePixelShader((const DWORD *)code, &s_psAaMask);
+            free(code);
+        }
+    }
     for (i = 0; i < 2; i++)
     {
         s_rec[i] = make_texture(1024, REC_ROWS, D3DFMT_LIN_A32B32G32R32F);
@@ -682,8 +743,8 @@ static int exact_init(void)
         s_aux2Tex = make_texture(256, 256, D3DFMT_A8R8G8B8);
         s_belowTex = make_texture(256, 256, D3DFMT_A8R8G8B8);
         s_belowAuxTex = make_texture(256, 256, D3DFMT_A8R8G8B8);
-        s_snapTex = make_texture(2048, 1024, D3DFMT_A8R8G8B8);
-        s_auxOk = s_auxRt && s_aux2Rt && s_auxTex && s_aux2Tex && s_belowTex && s_belowAuxTex && s_snapTex && s_fogTab[0] &&
+        s_snapTex[0] = make_texture(2048, 1024, D3DFMT_A8R8G8B8);
+        s_auxOk = s_auxRt && s_aux2Rt && s_auxTex && s_aux2Tex && s_belowTex && s_belowAuxTex && s_snapTex[0] && s_fogTab[0] &&
                   s_fogTab[1] && s_psPackX;
         if (!s_auxOk) HDS_WARN("[gpu3d] exact mode: no extra targets (fog and anti-aliasing not applied)");
     }
@@ -1866,7 +1927,9 @@ static int sink_run(void *user, const HdsGxRenderIn *in, int resumed)
                 }
             }
             if ((u32)ns > s_exSnapMax) s_exSnapMax = (u32)ns;
-            if (ns > SNAP_MAX)
+            for (i = 1; i < 3 && ns > SNAP_PER_TEX * i; i++)
+                if (!s_snapTex[i] && (s_snapTex[i] = make_texture(2048, 1024, D3DFMT_A8R8G8B8)) == NULL) break;
+            if (ns > SNAP_PER_TEX * i)
             {
                 s_exSnapOver++;
                 overflow = 1;
@@ -1910,6 +1973,12 @@ static int sink_run(void *user, const HdsGxRenderIn *in, int resumed)
             rearCol = col;
             rearZ = (float)d24 * (1.0f / 16777216.0f);
             rearSt = ((cc >> 16) & 31) ? ST_COLOUR : ST_NOTHING;
+            if (s_exact && !s_exHiz)
+            {
+                // ps_exact writes its own depth: the test can never use the hierarchical Z, only its updates cost
+                s_dev->SetRenderState(D3DRS_HIZENABLE, D3DHIZ_DISABLE);
+                s_dev->SetRenderState(D3DRS_HIZWRITEENABLE, D3DHIZ_DISABLE);
+            }
             s_dev->Clear(0, NULL, (aux ? D3DCLEAR_TARGET0 : D3DCLEAR_TARGET) | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL, rearCol, rearZ, rearSt);
             // the third target: full coverage, no polygon
             if (aux) s_dev->Clear(0, NULL, D3DCLEAR_TARGET2, D3DCOLOR_ARGB((cc >> 24) & 63, 255, 0, 0), 1.0f, 0);
@@ -2010,9 +2079,10 @@ static int sink_run(void *user, const HdsGxRenderIn *in, int resumed)
                 // the top's depth for the anti-aliasing pass (see the plan above): copy slot b->snap
                 D3DRECT r;
                 D3DPOINT pt;
+                int slot = b->snap % SNAP_PER_TEX;
                 r.x1 = 0; r.y1 = 0; r.x2 = 256; r.y2 = 192;
-                pt.x = (b->snap & 7) * 256; pt.y = (b->snap >> 3) * 192;
-                resolve_tex(D3DRESOLVE_RENDERTARGET1, &r, s_snapTex, &pt, 0, 0, NULL, 0.0f, 0, NULL);
+                pt.x = (slot & 7) * 256; pt.y = (slot >> 3) * 192;
+                resolve_tex(D3DRESOLVE_RENDERTARGET1, &r, s_snapTex[b->snap / SNAP_PER_TEX], &pt, 0, 0, NULL, 0.0f, 0, NULL);
                 snapTaken = b->snap + 1;
             }
             s_dev->SetTexture(0, b->tex ? b->tex : s_white);
@@ -2220,12 +2290,53 @@ static int sink_run(void *user, const HdsGxRenderIn *in, int resumed)
                     // fog flag for the packing pass's fog. Blending reads a copy of this layer, made before each group.
                     float pa[4] = { 1, 0, (disp & 4) ? (float)in->regs.alphaRef : -1.0f, 0 };
                     float cs[4] = { 0, 0, 0, 0 };
-                    int bg = 0, aaOneCopy = reordered && s_exAaLevel;
+                    int snapBound = 0, bg = 0, aaOneCopy = reordered && s_exAaLevel;
                     u64 ta = tb_now();
                     s_dev->SetRenderTarget(1, s_auxRt);
-                    s_dev->Clear(0, NULL, D3DCLEAR_TARGET0 | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL, rearCol, rearZ, 0);
+                    int his = s_exHis && s_psAaMask;
+                    s_dev->Clear(0, NULL, D3DCLEAR_TARGET0 | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL | (his ? D3DCLEAR_HISTENCIL_PASS : 0),
+                                 rearCol, rearZ, 0);
                     s_dev->Clear(0, NULL, D3DCLEAR_TARGET1, D3DCOLOR_ARGB((in->regs.clearColor & 0x8000) ? 255 : 0, rearD >> 16,
                                  (rearD >> 8) & 255, rearD & 255), 1.0f, 0);
+                    if (his)
+                    {
+                        // Most of the polygons' area has no edge pixel, which ps_exact leaves out one pixel at a time
+                        // (still a whole shader start each). Stencil 0xFF on those pixels, and hi-stencil "cull" on the
+                        // 4x4 tiles made only of them: the batches below then skip those tiles before the shader. A
+                        // conservative test (a culled tile holds only pixels the shader would leave out), so no
+                        // synchronisation; their stencil value is never read (no pixel there passes).
+                        static const float q[6][4] = {
+                            { -0.25f, -0.25f, 0, 1 }, { 255.75f, -0.25f, 0, 1 }, { 255.75f, 191.75f, 0, 1 },
+                            { -0.25f, -0.25f, 0, 1 }, { 255.75f, 191.75f, 0, 1 }, { -0.25f, 191.75f, 0, 1 }
+                        };
+                        s_dev->SetRenderState(D3DRS_ZENABLE, FALSE);
+                        s_dev->SetRenderState(D3DRS_COLORWRITEENABLE, 0);
+                        s_dev->SetRenderState(D3DRS_COLORWRITEENABLE1, 0);
+                        s_dev->SetRenderState(D3DRS_STENCILENABLE, TRUE);
+                        s_dev->SetRenderState(D3DRS_STENCILMASK, 0xFF);
+                        s_dev->SetRenderState(D3DRS_STENCILWRITEMASK, 0xFF);
+                        s_dev->SetRenderState(D3DRS_STENCILFUNC, D3DCMP_ALWAYS);
+                        s_dev->SetRenderState(D3DRS_STENCILFAIL, D3DSTENCILOP_KEEP);
+                        s_dev->SetRenderState(D3DRS_STENCILZFAIL, D3DSTENCILOP_KEEP);
+                        s_dev->SetRenderState(D3DRS_STENCILPASS, D3DSTENCILOP_REPLACE);
+                        s_dev->SetRenderState(D3DRS_STENCILREF, 0xFF);
+                        s_dev->SetRenderState(D3DRS_HISTENCILENABLE, FALSE);
+                        s_dev->SetRenderState(D3DRS_HISTENCILWRITEENABLE, TRUE);
+                        s_dev->SetRenderState(D3DRS_HISTENCILFUNC, D3DHSCMP_EQUAL);
+                        s_dev->SetRenderState(D3DRS_HISTENCILREF, 0xFF);
+                        s_dev->SetVertexDeclaration(s_declMain);
+                        s_dev->SetVertexShader(s_vsMain);
+                        s_dev->SetPixelShader(s_psAaMask);
+                        s_dev->DrawPrimitiveUP(D3DPT_TRIANGLELIST, 2, q, sizeof(q[0]));
+                        s_dev->FlushHiZStencil(D3DFHZS_ASYNCHRONOUS);
+                        s_dev->SetRenderState(D3DRS_HISTENCILWRITEENABLE, FALSE);
+                        s_dev->SetRenderState(D3DRS_HISTENCILENABLE, TRUE);
+                        s_dev->SetRenderState(D3DRS_ZENABLE, TRUE);
+                        s_dev->SetVertexDeclaration(s_declPoly);
+                        s_dev->SetStreamSource(0, s_vb[set], 0, sizeof(PolyVtx));
+                        s_dev->SetVertexShader(s_vsExact);
+                        s_dev->SetPixelShader(s_psExact);
+                    }
                     s_dev->SetRenderState(D3DRS_COLORWRITEENABLE, 0xF);
                     s_dev->SetRenderState(D3DRS_STENCILENABLE, TRUE);
                     s_dev->SetRenderState(D3DRS_STENCILMASK, 0xFE);
@@ -2238,7 +2349,10 @@ static int sink_run(void *user, const HdsGxRenderIn *in, int resumed)
                     s_dev->SetSamplerState(5, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
                     s_dev->SetSamplerState(5, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
                     s_dev->SetSamplerState(5, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
-                    s_dev->SetTexture(5, s_snapTex);
+                    s_dev->SetTexture(5, s_snapTex[0]);
+                    s_aaFrame++;
+                    memset(s_aaFence[s_aaFrame & 3], 0, sizeof(s_aaFence[0]));
+                    AA_FENCE(0);
                     for (i = 0; i < nb; i++)
                     {
                         const Batch *b = &s_batch[i];
@@ -2252,7 +2366,31 @@ static int sink_run(void *user, const HdsGxRenderIn *in, int resumed)
                             if (group_rect(i, nb, !aaOneCopy, &gr))
                             {
                                 gp.x = gr.x1; gp.y = gr.y1;
+                                if (!bg) AA_FENCE(1);
+                                if (!bg && s_exAaQuiet && s_psAaMask)
+                                {
+                                    // aa_quiet_draw: see s_exAaFence
+                                    static const float q[3][4] = { { -0.25f, -0.25f, 0, 1 }, { 31.75f, -0.25f, 0, 1 }, { -0.25f, 31.75f, 0, 1 } };
+                                    s_dev->SetRenderState(D3DRS_ZENABLE, FALSE);
+                                    s_dev->SetRenderState(D3DRS_STENCILENABLE, FALSE);
+                                    s_dev->SetRenderState(D3DRS_HISTENCILENABLE, FALSE);
+                                    s_dev->SetRenderState(D3DRS_COLORWRITEENABLE, 0);
+                                    s_dev->SetRenderState(D3DRS_COLORWRITEENABLE1, 0);
+                                    s_dev->SetVertexDeclaration(s_declMain);
+                                    s_dev->SetVertexShader(s_vsMain);
+                                    s_dev->SetPixelShader(s_psAaMask);
+                                    s_dev->DrawPrimitiveUP(D3DPT_TRIANGLELIST, 1, q, sizeof(q[0]));
+                                    s_dev->SetRenderState(D3DRS_ZENABLE, TRUE);
+                                    s_dev->SetRenderState(D3DRS_STENCILENABLE, TRUE);
+                                    if (his) s_dev->SetRenderState(D3DRS_HISTENCILENABLE, TRUE);
+                                    s_dev->SetRenderState(D3DRS_COLORWRITEENABLE, 0xF);
+                                    s_dev->SetVertexDeclaration(s_declPoly);
+                                    s_dev->SetStreamSource(0, s_vb[set], 0, sizeof(PolyVtx));
+                                    s_dev->SetVertexShader(s_vsExact);
+                                    s_dev->SetPixelShader(s_psExact);
+                                }
                                 resolve_tex(D3DRESOLVE_RENDERTARGET0, &gr, s_dstTex, &gp, 0, 0, NULL, 0.0f, 0, NULL);
+                                if (!bg) AA_FENCE(2);
                                 s_exGroupPx += (u64)((gr.x2 - gr.x1) * (gr.y2 - gr.y1));
                             }
                             s_dev->SetTexture(4, s_dstTex);
@@ -2293,8 +2431,13 @@ static int sink_run(void *user, const HdsGxRenderIn *in, int resumed)
                         s_dev->SetRenderState(D3DRS_STENCILREF, st_trans(b->tid));
                         cs[0] = 1.0f;   // passed the top: blended into this layer, no depth test
                         cs[1] = b->zequal ? 1.0f : 0.0f;
-                        cs[2] = (float)((b->snap & 7) * 256);
-                        cs[3] = (float)((b->snap >> 3) * 192);
+                        cs[2] = (float)((b->snap % SNAP_PER_TEX & 7) * 256);
+                        cs[3] = (float)((b->snap % SNAP_PER_TEX >> 3) * 192);
+                        if (b->snap / SNAP_PER_TEX != snapBound)
+                        {
+                            snapBound = b->snap / SNAP_PER_TEX;
+                            s_dev->SetTexture(5, s_snapTex[snapBound]);
+                        }
                         s_dev->SetPixelShaderConstantF(3, cs, 1);
                         s_dev->SetRenderState(D3DRS_ZFUNC, D3DCMP_ALWAYS);
                         s_dev->DrawPrimitive(D3DPT_TRIANGLELIST, (UINT)b->first, (UINT)b->count / 3);
@@ -2304,10 +2447,12 @@ static int sink_run(void *user, const HdsGxRenderIn *in, int resumed)
                         s_dev->DrawPrimitive(D3DPT_TRIANGLELIST, (UINT)b->first, (UINT)b->count / 3);
                         s_draws += 2;
                     }
+                    AA_FENCE(3);
                     resolve_tex(D3DRESOLVE_RENDERTARGET0, &r, s_belowTex, &pt, 0, 0, NULL, 0.0f, 0, NULL);
                     resolve_tex(D3DRESOLVE_RENDERTARGET1, &r, s_belowAuxTex, &pt, 0, 0, NULL, 0.0f, 0, NULL);
                     s_dev->SetRenderTarget(1, NULL);
                     s_dev->SetRenderState(D3DRS_STENCILENABLE, FALSE);
+                    s_dev->SetRenderState(D3DRS_HISTENCILENABLE, FALSE);
                     s_dev->SetRenderState(D3DRS_COLORWRITEENABLE1, 0xF);
                     cs[0] = 0.0f;
                     s_dev->SetPixelShaderConstantF(3, cs, 1);
@@ -2394,6 +2539,11 @@ static int sink_run(void *user, const HdsGxRenderIn *in, int resumed)
             s_dev->SetTexture(3, s_white);
             s_dev->SetTexture(4, s_white);
         }
+        if (s_exact && !s_exHiz)
+        {
+            s_dev->SetRenderState(D3DRS_HIZENABLE, D3DHIZ_AUTOMATIC);
+            s_dev->SetRenderState(D3DRS_HIZWRITEENABLE, D3DHIZ_AUTOMATIC);
+        }
         s_dev->SetStreamSource(0, NULL, 0, 0);
         s_dev->SetRenderTarget(0, bb);
         s_dev->SetDepthStencilSurface(ds);
@@ -2456,19 +2606,20 @@ int xb_gpu3d_sink(void *user, const HdsGxRenderIn *in)
     return 1;
 }
 
-void xb_gpu3d_join(void *user)
+int xb_gpu3d_join(void *user)
 {
     (void)user;
-    if (!s_pending) return;
+    if (!s_pending) return 0;
     s_pending = 0;
     if (!sink_run(s_pendUser, s_pendIn, 1))
     {
         rec_wait();
         if (s_recLocked) s_rec[s_set]->UnlockRect(0);
         s_recLocked = 0;
-        // (records past their range: the polygon is left out, never seen so far; the layer stays empty)
         xb_gpu2d_set_gpu3d_layer(NULL);
+        return 1;   // (records past their range, too many depth copies, no texture: in software)
     }
+    return 0;
 }
 
 int xb_gpu3d_pixels(void *user, u32 *frame)
@@ -2657,14 +2808,20 @@ void xb_gpu3d_shutdown(void)
     if (s_vsExact) s_vsExact->Release();
     if (s_psExact) s_psExact->Release();
     if (s_psPackX) s_psPackX->Release();
+    if (s_psAaMask) s_psAaMask->Release();
+    s_psAaMask = NULL;
     if (s_auxRt) s_auxRt->Release();
     if (s_aux2Rt) s_aux2Rt->Release();
     if (s_auxTex) s_auxTex->Release();
     if (s_aux2Tex) s_aux2Tex->Release();
     if (s_belowTex) s_belowTex->Release();
     if (s_belowAuxTex) s_belowAuxTex->Release();
-    if (s_snapTex) s_snapTex->Release();
-    s_belowAuxTex = s_snapTex = NULL;
+    for (i = 0; i < 3; i++)
+    {
+        if (s_snapTex[i]) s_snapTex[i]->Release();
+        s_snapTex[i] = NULL;
+    }
+    s_belowAuxTex = NULL;
     if (s_dstTex) s_dstTex->Release();
     s_dstTex = NULL;
     s_aux2Rt = NULL;
@@ -2802,6 +2959,7 @@ void xb_gpu3d_check(HdsDs *ds, u64 frame)
     soft = hds_ds_gpu3d_frame(ds, &gpu);
     if (!soft || !gpu) return;
     s_dev->BlockUntilIdle();
+    if (xb_gpu_hung()) return;   // (the wait gave up: the texture is an older frame's)
     if (FAILED(s_rb[s_checkSet]->LockRect(0, &lr, NULL, D3DLOCK_READONLY))) return;
     for (i = 0; i < w * h * 4; i += 128) __dcbf(i, lr.pBits);   // the GPU wrote behind the caches
     ur.left = 0; ur.top = 0; ur.right = w; ur.bottom = h;

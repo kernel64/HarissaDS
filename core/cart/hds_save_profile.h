@@ -39,4 +39,14 @@ int hds_save_size_parse(const char *text, u32 *size);
 // *badLine (may be NULL): the first line that does not parse (1-based), 0 if none.
 int hds_save_profile_find(const char *text, const char *gameCode, int *kind, u32 *size, int *badLine);
 
+// What the front end knows about a game's chip before it starts, best first:
+// the user's profiles, an earlier detection (the .chip file, same syntax),
+// then the size of the save file (a save copied from a flash cartridge or
+// another emulator has no .chip). NULL / 0: not there.
+#define HDS_SAVE_FROM_NOTHING 0   // auto-detection; the save file cannot be used
+#define HDS_SAVE_FROM_PROFILE 1   // exact chip
+#define HDS_SAVE_FROM_CHIP 2      // detected earlier
+#define HDS_SAVE_FROM_SIZE 3      // a standard size, or one with a footer under 256 bytes (DeSmuME's .dsv)
+int hds_save_choose(const char *profiles, const char *chip, u32 savSize, const char *gameCode, int *kind, u32 *size);
+
 #endif

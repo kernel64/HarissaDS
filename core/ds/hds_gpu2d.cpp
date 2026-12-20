@@ -929,10 +929,11 @@ static void replay_lines(HdsDs *ds, HdsGpu2d *g, Gpu2dEngine *e)
     u32 *regs = e->regs;
     s32 refX[2], refY[2];
     int winV[2], bgMosV = e->bgMosV, objMosV = e->objMosV, l;
-    const u8 *pal = e->pal;
+    const u8 *pal = e->pal, *bgExt[4];
     memcpy(refX, e->refX, sizeof(refX));
     memcpy(refY, e->refY, sizeof(refY));
     memcpy(winV, e->winV, sizeof(winV));
+    memcpy(bgExt, e->bgExt, sizeof(bgExt));
     for (l = 0; l < e->recLines; l++)
     {
         HdsG2dLine *r = &e->rec[l];
@@ -943,7 +944,20 @@ static void replay_lines(HdsDs *ds, HdsGpu2d *g, Gpu2dEngine *e)
         e->winV[1] = r->winV[1];
         e->bgMosV = r->bgMosV;
         // the palette the line read (and the next line's OBJs, drawn during it)
-        e->pal = r->palSlot ? e->palSnap[r->palSlot - 1] : pal;
+        if (!r->palSlot && !r->objPalSlot) e->pal = pal;
+        else
+        {
+            if (l == 0 || r->palSlot != e->rec[l - 1].palSlot || r->objPalSlot != e->rec[l - 1].objPalSlot)
+            {
+                memcpy(e->replayPal, r->palSlot ? e->palSnap[r->palSlot - 1] : pal, 0x200);
+                memcpy(e->replayPal + 0x200, r->objPalSlot ? e->objPalSnap[r->objPalSlot - 1] : pal + 0x200, 0x200);
+            }
+            e->pal = e->replayPal;
+        }
+        {
+            int s, x = r->extSlot - 1;
+            for (s = 0; s < 4; s++) e->bgExt[s] = x < 0 ? bgExt[s] : ((e->extAvail[x] >> s) & 1) ? e->extSnap[x][s] : 0;
+        }
         if (l == 0)
         {
             e->objMosV = 0;
@@ -958,6 +972,7 @@ static void replay_lines(HdsDs *ds, HdsGpu2d *g, Gpu2dEngine *e)
     }
     e->regs = regs;
     e->pal = pal;
+    memcpy(e->bgExt, bgExt, sizeof(bgExt));
     memcpy(e->refX, refX, sizeof(refX));
     memcpy(e->refY, refY, sizeof(refY));
     memcpy(e->winV, winV, sizeof(winV));
@@ -1057,8 +1072,17 @@ void hds_gpu2d_pal_write(HdsDs *ds, int engine, u32 off)
     if (!e->defer || !e->recLines) return;   // no line has read the palette yet
     if (off & 0x200)
     {
-        // OBJ half: the recorded lines' OBJs read it at the frame end
-        defer_flush(ds, g, e, HDS_G2D_R_PAL, ds->line);
+        // OBJ half
+        if (e->objPalSnapLines == e->recLines) return;
+        if (e->objPalSnaps == HDS_G2D_OBJPAL_SNAPS)
+        {
+            defer_flush(ds, g, e, HDS_G2D_R_PAL, ds->line);
+            return;
+        }
+        memcpy(e->objPalSnap[e->objPalSnaps], ds->palette + (e->id ? 0x600 : 0x200), 0x200);
+        e->objPalSnaps++;
+        for (l = e->objPalSnapLines; l < e->recLines; l++) e->rec[l].objPalSlot = (u8)e->objPalSnaps;
+        e->objPalSnapLines = e->recLines;
         return;
     }
     if (e->palSnapLines == e->recLines) return;   // every recorded line has its snapshot already
@@ -1066,6 +1090,61 @@ void hds_gpu2d_pal_write(HdsDs *ds, int engine, u32 off)
     e->palSnaps++;
     for (l = e->palSnapLines; l < e->recLines; l++) e->rec[l].palSlot = (u8)e->palSnaps;
     e->palSnapLines = e->recLines;
+}
+
+// What VRAM bank `b` with control value `c` gives `engine`: 0 nothing, 1 BG extended palette slots only,
+// 2 anything else it reads (BG / OBJ views, the OBJ extended palette).
+static int bank_use(int engine, int b, u8 c)
+{
+    int mst = c & 7;
+    if (!(c & 0x80)) return 0;
+    if (b < 2 || b > 6) mst &= 3;
+    if (mst == 0) return 0;   // LCDC
+    switch (b)
+    {
+    case 0: case 1: return engine == 0 && mst != 3 ? 2 : 0;
+    case 2: case 3: return mst == 1 ? (engine == 0 ? 2 : 0) : mst == 4 ? (engine == 1 ? 2 : 0) : 0;
+    case 4: case 5: case 6: return engine != 0 || mst == 3 ? 0 : mst == 4 ? 1 : mst <= 5 ? 2 : 0;
+    case 7: return engine != 1 ? 0 : mst == 2 ? 1 : mst == 1 ? 2 : 0;
+    default: return engine == 1 ? 2 : 0;
+    }
+}
+
+void hds_gpu2d_vramcnt(HdsDs *ds, int bank, u8 value)
+{
+    HdsGpu2d *g = G(ds);
+    int i;
+    if (ds->g2dDefer && g)
+        for (i = 0; i < 2; i++)
+        {
+            Gpu2dEngine *e = &g->e[i];
+            int use = bank_use(i, bank, ds->vramcnt[bank]) | bank_use(i, bank, value), s, l;
+            if (!e->defer || !use || !e->recLines) continue;   // no recorded line reads this bank
+            if (use & 2)
+            {
+                defer_flush(ds, g, e, HDS_G2D_R_REMAP, ds->line);
+                continue;
+            }
+            // Only the BG extended palettes change (games take the bank to rewrite it, then give it back,
+            // with lines displayed in between): the recorded lines that have no copy of them yet get one.
+            if (e->extSnapLines == e->recLines) continue;
+            if (e->extSnaps == HDS_G2D_EXT_SNAPS)
+            {
+                defer_flush(ds, g, e, HDS_G2D_R_REMAP, ds->line);
+                continue;
+            }
+            e->extAvail[e->extSnaps] = 0;
+            for (s = 0; s < 4; s++)
+                if (e->bgExt[s])
+                {
+                    e->extAvail[e->extSnaps] |= (u8)(1 << s);
+                    memcpy(e->extSnap[e->extSnaps][s], e->bgExt[s], 0x2000);
+                }
+            e->extSnaps++;
+            for (l = e->extSnapLines; l < e->recLines; l++) e->rec[l].extSlot = (u8)e->extSnaps;
+            e->extSnapLines = e->recLines;
+        }
+    hds_gpu2d_sync_worker(ds);   // the queued lines read VRAMCNT (extended palettes) and the mapping
 }
 
 // Frame start (line 0): which engines defer this frame.
@@ -1081,6 +1160,8 @@ static void defer_start(HdsDs *ds, HdsGpu2d *g)
         e->defer = 0;
         e->recLines = 0;
         e->palSnaps = e->palSnapLines = 0;
+        e->extSnaps = e->extSnapLines = 0;
+        e->objPalSnaps = e->objPalSnapLines = 0;
         e->reason = ds->g2dMode ? HDS_G2D_R_NONE : HDS_G2D_R_OFF;
         e->reasonLine = 0;
         e->recPowcnt0 = ds->powcnt1;
@@ -1134,6 +1215,8 @@ static int engine_record(HdsDs *ds, HdsGpu2d *g, Gpu2dEngine *e, int line, u32 p
     r->bgMosV = (u8)e->bgMosV;
     r->powcnt1 = (u16)powcnt1;
     r->palSlot = 0;
+    r->extSlot = 0;
+    r->objPalSlot = 0;
     // the 3D line, where and when the render would have taken it (compose's BG0)
     r->line3d = 0;
     if (e->id == 0 && dmode == 1 && (dispcnt & 0x108) == 0x108) r->line3d = hds_gpu3d_line_ref(ds, line);
@@ -1161,6 +1244,11 @@ static void frame_engine(HdsDs *ds, HdsGpu2d *g, int i, HdsG2dEngine *o)
     o->pal = ds->palette + (i ? 0x400 : 0);
     o->palSnap = e->palSnap[0];
     o->palSnaps = e->palSnaps;
+    o->objPalSnap = e->objPalSnap[0];
+    o->objPalSnaps = e->objPalSnaps;
+    o->extSnap = e->extSnap[0][0];
+    o->extAvail = e->extAvail;
+    o->extSnaps = e->extSnaps;
     o->oam = ds->oam + (i ? 0x400 : 0);
 }
 
@@ -1174,7 +1262,7 @@ static void defer_close(HdsDs *ds, HdsGpu2d *g)
     f.vram = ds->vram;
     f.pageGen = ds->vramPageGen;
     f.frame = g->g2dFrame;
-    f.gpu3d = hds_gpu3d_gpu_frame(ds);
+    f.gpu3d = hds_gpu3d_gpu_frame(ds, g->e[0].defer);
     for (i = 0; i < 2; i++)
     {
         Gpu2dEngine *e = &g->e[i];

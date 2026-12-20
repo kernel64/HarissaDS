@@ -41,6 +41,9 @@ static const char s_source[] =
     "  float3 da = abs(c - a), db = abs(c - b);\n"
     "  float w = smoothstep(0.08f, 0.2f, max(da.x, max(da.y, da.z))) * (1.0f - smoothstep(0.04f, 0.12f, max(db.x, max(db.y, db.z))));\n"
     "  return float4(lerp(c, a, 0.5f * w), 1.0f); }\n"
+    // The entry points of 0.1.1 (ps_plain, ps_sharpsmooth, ps_lcd, ps_scan, ps_xbr, ps_xbr_fast) keep their
+    // text: the same math through the helpers further down compiles to other microcode (fxc orders it
+    // differently), and tools/screen_shaders.py --base checks that they stay byte-identical.
     // sharp smooth: inside a DS pixel its colour, across its edge a blend one TV pixel wide (bilinear sampler)
     "float4 ps_sharpsmooth(VO i) : COLOR\n"
     "{ float2 t = i.uv * c_size.xy, sc = 1.0f / max(fwidth(t), 1e-5f), c = floor(t), f = t - c;\n"
@@ -118,9 +121,41 @@ static const char s_source[] =
     "float4 ps_xbr_fast(VO i) : COLOR\n"
     "{ float2 t = i.uv * c_size.xy, fl = floor(t), fp = t - fl, uv = (fl + 0.5f) * c_size.zw;\n"
     "  float4 k = tex2D(s_aux, uv);\n"
-    "  return float4(colours(xbr_mix(t, fp, uv, step(0.25f, k), step(0.75f, k))), 1.0f); }\n";
-
-static const char *const s_filterName[XB_FILTER_COUNT] = { "Sharp pixels", "Smooth", "Sharp smooth", "xBR", "LCD grid", "Scanlines" };
+    "  return float4(colours(xbr_mix(t, fp, uv, step(0.25f, k), step(0.75f, k))), 1.0f); }\n"
+    // Screen effects over any filter (hds_screenfx.h), the math of ps_lcd / ps_scan: col the filtered
+    // colour, t the picture's texel coordinates
+    "float3 fx_lcd(float3 col, float2 t)\n"
+    "{ float2 fw = max(fwidth(t), 1e-5f), f = frac(t);\n"
+    "  float k = saturate((1.0f / max(fw.x, fw.y) - 1.5f) * 0.5f) * 0.35f;\n"
+    "  float2 g = saturate(min(f, 1.0f - f) / fw);\n"
+    "  return col * (1.0f - k * (1.0f - g.x * g.y)); }\n"
+    "float3 fx_scan(float3 col, float2 t)\n"
+    "{ float2 fw = max(fwidth(t), 1e-5f), f = frac(t);\n"
+    "  float k = saturate((1.0f / fw.y - 1.2f) * 0.55f) * 0.45f;\n"
+    "  float g = saturate(min(f.y, 1.0f - f.y) / fw.y);\n"
+    "  return col * (1.0f - k * (1.0f - g)); }\n"
+    // the filters as colours (ps_sharpsmooth, ps_xbr, ps_xbr_fast without the output)
+    "float3 f_sharpsmooth(float2 t)\n"
+    "{ float2 sc = 1.0f / max(fwidth(t), 1e-5f), c = floor(t), f = t - c;\n"
+    "  f = saturate((f - 0.5f) * sc + 0.5f);\n"
+    "  return colours(grab((c + f) * c_size.zw)); }\n"
+    "float3 f_xbr(float2 t)\n"
+    "{ float2 fl = floor(t), fp = t - fl, uv = (fl + 0.5f) * c_size.zw;\n"
+    "  float4 edr, px; xbr_edges(uv, edr, px);\n"
+    "  return colours(xbr_mix(t, fp, uv, edr, px)); }\n"
+    "float3 f_xbr_fast(float2 t)\n"
+    "{ float2 fl = floor(t), fp = t - fl, uv = (fl + 0.5f) * c_size.zw;\n"
+    "  float4 k = tex2D(s_aux, uv);\n"
+    "  return colours(xbr_mix(t, fp, uv, step(0.25f, k), step(0.75f, k))); }\n"
+    // smooth and sharp smooth (bilinear sampler), xBR in one pass or with its decisions (point sampler)
+    "float4 ps_smooth_lcd(VO i) : COLOR { return float4(fx_lcd(colours(grab(i.uv)), i.uv * c_size.xy), 1.0f); }\n"
+    "float4 ps_smooth_scan(VO i) : COLOR { return float4(fx_scan(colours(grab(i.uv)), i.uv * c_size.xy), 1.0f); }\n"
+    "float4 ps_sharpsmooth_lcd(VO i) : COLOR { float2 t = i.uv * c_size.xy; return float4(fx_lcd(f_sharpsmooth(t), t), 1.0f); }\n"
+    "float4 ps_sharpsmooth_scan(VO i) : COLOR { float2 t = i.uv * c_size.xy; return float4(fx_scan(f_sharpsmooth(t), t), 1.0f); }\n"
+    "float4 ps_xbr_lcd(VO i) : COLOR { float2 t = i.uv * c_size.xy; return float4(fx_lcd(f_xbr(t), t), 1.0f); }\n"
+    "float4 ps_xbr_scan(VO i) : COLOR { float2 t = i.uv * c_size.xy; return float4(fx_scan(f_xbr(t), t), 1.0f); }\n"
+    "float4 ps_xbr_fast_lcd(VO i) : COLOR { float2 t = i.uv * c_size.xy; return float4(fx_lcd(f_xbr_fast(t), t), 1.0f); }\n"
+    "float4 ps_xbr_fast_scan(VO i) : COLOR { float2 t = i.uv * c_size.xy; return float4(fx_scan(f_xbr_fast(t), t), 1.0f); }\n";
 
 static const D3DVERTEXELEMENT9 s_elem[] = {
     { 0, 0, D3DDECLTYPE_FLOAT4, D3DDECLMETHOD_DEFAULT, D3DDECLUSAGE_POSITION, 0 },
@@ -133,11 +168,19 @@ struct Vtx
     float x, y, z, w, u, v;
 };
 
-enum { PS_PLAIN, PS_COPY, PS_SHARPSMOOTH, PS_LCD, PS_SCAN, PS_XBR, PS_BLEND, PS_FLICKER, PS_XBR_EDGES, PS_XBR_FAST, PS_COUNT };
+// PS_BASE shaders compiled by xb_screen_init (all needed); the filter + effect pairs after them the
+// first time they are drawn (hds_screenfx_pass names them).
+enum { PS_PLAIN, PS_COPY, PS_SHARPSMOOTH, PS_LCD, PS_SCAN, PS_XBR, PS_BLEND, PS_FLICKER, PS_XBR_EDGES, PS_XBR_FAST, PS_BASE,
+       PS_COUNT = PS_BASE + 8 };
+static const char *const s_entry[PS_COUNT] = { "ps_plain", "ps_copy", "ps_sharpsmooth", "ps_lcd", "ps_scan", "ps_xbr",
+                                               "ps_blend", "ps_flicker", "ps_xbr_edges", "ps_xbr_fast",
+                                               "ps_smooth_lcd", "ps_smooth_scan", "ps_sharpsmooth_lcd", "ps_sharpsmooth_scan",
+                                               "ps_xbr_lcd", "ps_xbr_scan", "ps_xbr_fast_lcd", "ps_xbr_fast_scan" };
 
 static IDirect3DDevice9 *s_dev;
 static IDirect3DVertexShader9 *s_vs;
 static IDirect3DPixelShader9 *s_ps[PS_COUNT];
+static u8 s_psFailed[PS_COUNT];        // a pair's shader did not compile (logged once; drawn without the effect)
 static IDirect3DVertexDeclaration9 *s_decl;
 // Per screen, all 256 x 192: the last two pictures shown (ghosting's history, s_hist[s][s_head[s]]
 // the newest), the ghosted picture made from this frame's, xBR's decisions for it. s_outSrc /
@@ -147,27 +190,21 @@ static IDirect3DTexture9 *s_dummy;     // bound to the units when the passes are
 static int s_histN[2], s_head[2];
 static IDirect3DTexture9 *s_outSrc[2], *s_edgeSrc[2];
 static int s_ready;                    // 1 ready, -1 failed
-static int s_filter = XB_FILTER_SHARPSMOOTH, s_colours, s_ghost;
+static int s_filter = HDS_SCREEN_SHARPSMOOTH, s_effect, s_colours, s_ghost;
 
-const char *xb_screen_filter_name(int filter)
+void xb_screen_set(int filter, int effect, int colours, int ghost)
 {
-    return filter >= 0 && filter < XB_FILTER_COUNT ? s_filterName[filter] : "";
-}
-
-void xb_screen_set(int filter, int colours, int ghost)
-{
-    s_filter = filter >= 0 && filter < XB_FILTER_COUNT ? filter : XB_FILTER_SHARPSMOOTH;
+    s_filter = filter >= 0 && filter < HDS_SCREEN_FILTERS ? filter : HDS_SCREEN_SHARPSMOOTH;
+    s_effect = effect >= 0 && effect < HDS_SCREEN_EFFECTS ? effect : HDS_SCREEN_FX_OFF;
     s_colours = colours != 0;
     ghost = ghost >= 0 && ghost <= XB_GHOST_FLICKER ? ghost : XB_GHOST_OFF;
     if (ghost != s_ghost) s_outSrc[0] = s_outSrc[1] = NULL;   // the ghosted pictures were made another way
-    if (s_filter != XB_FILTER_XBR) s_edgeSrc[0] = s_edgeSrc[1] = NULL;
+    if (s_filter != HDS_SCREEN_XBR) s_edgeSrc[0] = s_edgeSrc[1] = NULL;
     s_ghost = ghost;
 }
 
 int xb_screen_init(IDirect3DDevice9 *dev)
 {
-    static const char *const entry[PS_COUNT] = { "ps_plain", "ps_copy", "ps_sharpsmooth", "ps_lcd", "ps_scan", "ps_xbr",
-                                                 "ps_blend", "ps_flicker", "ps_xbr_edges", "ps_xbr_fast" };
     u32 n = 0;
     u8 *code;
     int i, s;
@@ -179,8 +216,8 @@ int xb_screen_init(IDirect3DDevice9 *dev)
         dev->CreateVertexShader((const DWORD *)code, &s_vs);
         free(code);
     }
-    for (i = 0; i < PS_COUNT; i++)
-        if ((code = xb_shcache_get(s_source, entry[i], "ps_3_0", &n, "screen")) != NULL)
+    for (i = 0; i < PS_BASE; i++)
+        if ((code = xb_shcache_get(s_source, s_entry[i], "ps_3_0", &n, "screen")) != NULL)
         {
             dev->CreatePixelShader((const DWORD *)code, &s_ps[i]);
             free(code);
@@ -194,7 +231,7 @@ int xb_screen_init(IDirect3DDevice9 *dev)
     }
     if (FAILED(dev->CreateTexture(8, 8, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &s_dummy, NULL))) s_dummy = NULL;
     if (!s_vs || !s_decl) return -1;
-    for (i = 0; i < PS_COUNT; i++)
+    for (i = 0; i < PS_BASE; i++)
         if (!s_ps[i])
         {
             HDS_WARN("[screen] filter shader %d did not compile", i);
@@ -271,9 +308,35 @@ static void size_consts(int tw, int th)
     s_dev->SetPixelShaderConstantF(0, c, 2);
 }
 
-static void draw(IDirect3DTexture9 *tex, int s, float x, float y, float w, float h, int rot, int filter, int colours)
+// The shader of an entry point (hds_screenfx_pass); a filter + effect pair's is compiled (or read
+// from the cache) on its first use. -1: none (unknown, or it did not compile).
+static int shader_of(const char *entry)
 {
-    int tw, th, ps, linear;
+    int i;
+    u32 n = 0;
+    u8 *code;
+    for (i = 0; i < PS_COUNT && strcmp(s_entry[i], entry); i++) {}
+    if (i == PS_COUNT) return -1;
+    if (!s_ps[i] && !s_psFailed[i])
+    {
+        if ((code = xb_shcache_get(s_source, entry, "ps_3_0", &n, "screen")) != NULL)
+        {
+            s_dev->CreatePixelShader((const DWORD *)code, &s_ps[i]);
+            free(code);
+        }
+        if (!s_ps[i])
+        {
+            s_psFailed[i] = 1;
+            HDS_WARN("[screen] shader %s did not compile: drawn without the screen effect", entry);
+        }
+    }
+    return s_ps[i] ? i : -1;
+}
+
+static void draw(IDirect3DTexture9 *tex, int s, float x, float y, float w, float h, int rot, int filter, int effect, int colours)
+{
+    int tw, th, ps;
+    HdsScreenPass p;
     IDirect3DTexture9 *src = tex, *edge = NULL;
     xb_screen_size(tex, &tw, &th);
     if (s >= 0 && s < 2)
@@ -281,21 +344,19 @@ static void draw(IDirect3DTexture9 *tex, int s, float x, float y, float w, float
         if (s_ghost && s_outSrc[s] == tex) src = s_out[s];   // this picture ghosted (xb_screen_prepare)
         if (s_edgeSrc[s] == tex) edge = s_edge[s];            // and xBR's decisions for it
     }
-    switch (filter)
+    hds_screenfx_pass(filter, effect, edge != NULL, &p);
+    if ((ps = shader_of(p.entry)) < 0)
     {
-    case XB_FILTER_SMOOTH: ps = PS_PLAIN; linear = 1; break;
-    case XB_FILTER_SHARPSMOOTH: ps = PS_SHARPSMOOTH; linear = 1; break;
-    case XB_FILTER_XBR: ps = edge ? PS_XBR_FAST : PS_XBR; linear = 0; break;
-    case XB_FILTER_LCD: ps = PS_LCD; linear = 0; break;
-    case XB_FILTER_SCANLINES: ps = PS_SCAN; linear = 0; break;
-    default: ps = PS_PLAIN; linear = 0; break;
+        hds_screenfx_pass(filter, HDS_SCREEN_FX_OFF, edge != NULL, &p);   // the filter alone (always compiled)
+        if ((ps = shader_of(p.entry)) < 0) ps = PS_PLAIN;
     }
+    if (!p.edges) edge = NULL;
     UiFlush();
     s_dev->SetTexture(0, src);
     s_dev->SetTexture(1, src);
     s_dev->SetTexture(2, edge ? edge : src);
-    sampler(0, linear);
-    sampler(1, linear);
+    sampler(0, p.linear);
+    sampler(1, p.linear);
     sampler(2, 0);
     {
         int keep = s_colours;
@@ -319,12 +380,12 @@ void xb_screen_draw(IDirect3DTexture9 *tex, int s, float x, float y, float w, fl
     if (!tex) return;
     if (s_ready <= 0)
     {
-        UiImageFilter(s_filter != XB_FILTER_SMOOTH);
+        UiImageFilter(s_filter != HDS_SCREEN_SMOOTH);
         UiImageRot(tex, x, y, w, h, rot, 0xFFFFFFFF);
         UiImageFilter(0);
         return;
     }
-    draw(tex, s, x, y, w, h, rot, s_filter, s_colours);
+    draw(tex, s, x, y, w, h, rot, s_filter, s_effect, s_colours);
 }
 
 void xb_screen_draw_native(IDirect3DTexture9 *tex, float x, float y)
@@ -339,7 +400,7 @@ void xb_screen_draw_native(IDirect3DTexture9 *tex, float x, float y)
         UiImageFilter(0);
         return;
     }
-    draw(tex, -1, x, y, (float)tw, (float)th, 0, XB_FILTER_SHARP, 0);
+    draw(tex, -1, x, y, (float)tw, (float)th, 0, HDS_SCREEN_SHARP, HDS_SCREEN_FX_OFF, 0);
 }
 
 // One 256 x 192 pass into the 2D path's EDRAM surface, resolved into dst.
@@ -361,7 +422,7 @@ void xb_screen_prepare(IDirect3DTexture9 *shown[2])
 {
     IDirect3DSurface9 *rt, *depth, *bb = NULL, *bds = NULL;
     D3DVIEWPORT9 vp, old;
-    int s, xbr = s_filter == XB_FILTER_XBR;
+    int s, xbr = s_filter == HDS_SCREEN_XBR;
     s_outSrc[0] = s_outSrc[1] = s_edgeSrc[0] = s_edgeSrc[1] = NULL;
     if (!s_ghost) s_histN[0] = s_histN[1] = 0;
     if ((!s_ghost && !xbr) || s_ready <= 0 || !s_dummy || xb_gpu2d_surfaces(&rt, &depth) != 0) return;

@@ -16,6 +16,7 @@
 #include <string.h>
 
 #include "../../core/common/hds_log.h"
+#include "../../core/common/hds_stretch.h"
 
 #define SLOTS 64   // one game buffer (~23 ms) per slot: 500 ms of margin needs ~22
 #define SLOT_BYTES 16384
@@ -41,93 +42,18 @@ static int s_playing;
 static float s_ratio, s_ratioApplied;
 static u64 s_periodFrames;   // frames submitted since the last stats reset
 
-// ---- Time stretching (harissacube.ini audiostretch=1) ----
-// When the emulation runs below full speed it makes less sound than the
-// voice plays: the queue runs dry and the sound cuts. The game's sound is
-// stretched instead, pitch kept (WSOLA: segments of STR_N frames placed
-// STR_N - STR_OV apart in the output, each taken where it best continues
-// the previous one, cross-faded over STR_OV frames). The tempo (output
-// frames per input frame) follows the queue: 1 at full speed (fill at the
-// goal), up to STR_MAX when the queue is empty.
+// ---- Time stretching (ini audiostretch=, default 1; core/common/hds_stretch.h) ----
+// Below full speed the game makes less sound than the voice plays. The rate control above then plays it
+// slower, so lower: up to 10 %, heard as a sound that sags and comes back while the picture looks fine
+// (public issue #7). Stretched instead, its pitch stays. At full speed the samples go through untouched,
+// at the DS's rate.
 static int s_stretch;
-#define STR_N 1024
-#define STR_OV 256
-#define STR_SEEK 160
-#define STR_HS (STR_N - STR_OV)
-#define STR_IN 16384      // input frames kept
-#define STR_MAX 2.5f
-static s16 s_in[STR_IN * 2];
-static u32 s_inLen;       // frames in s_in
-static float s_inPos;     // the next segment's nominal start in s_in
-static s16 s_tail[STR_OV * 2];
-static int s_haveTail;
-static float s_tempo = 1.0f;
-static s16 s_out[(STR_HS + 16) * 2 * 8];
+static HdsStretch s_str;
+static HdsStretchPace s_pace;
+static LARGE_INTEGER s_paceTick, s_paceFreq;
+static s16 s_out[HDS_STRETCH_HOP * 8 * 2];
 
 void xb_audio_set_stretch(int on) { s_stretch = on; }
-
-// The input offset (around pos) whose first STR_OV frames best match the tail.
-static u32 stretch_seek(u32 pos)
-{
-    u32 lo = pos > STR_SEEK ? pos - STR_SEEK : 0, hi = pos + STR_SEEK, best = pos, k, i;
-    float bestScore = -1e30f;
-    if (!s_haveTail) return pos;
-    if (hi + STR_N > s_inLen) hi = s_inLen > STR_N ? s_inLen - STR_N : 0;
-    for (k = lo; k <= hi; k += 2)
-    {
-        const s16 *a = s_in + 2 * k;
-        float dot = 0, en = 1;
-        for (i = 0; i < STR_OV; i += 4)
-        {
-            float x = (float)a[2 * i] + (float)a[2 * i + 1], y = (float)s_tail[2 * i] + (float)s_tail[2 * i + 1];
-            dot += x * y;
-            en += x * x;
-        }
-        dot /= sqrtf(en);
-        if (dot > bestScore)
-        {
-            bestScore = dot;
-            best = k;
-        }
-    }
-    return best;
-}
-
-// Stretched frames into s_out (at most maxSeg segments); returns the frames made.
-static u32 stretch_run(u32 maxSeg)
-{
-    u32 made = 0, seg = 0, i;
-    while (seg < maxSeg && (u32)s_inPos + STR_SEEK + STR_N <= s_inLen)
-    {
-        u32 start = stretch_seek((u32)s_inPos);
-        const s16 *a = s_in + 2 * start;
-        s16 *o = s_out + 2 * made;
-        if (s_haveTail)
-            for (i = 0; i < STR_OV; i++)
-            {
-                float w = (float)i / (float)STR_OV;
-                o[2 * i] = (s16)((float)s_tail[2 * i] * (1.0f - w) + (float)a[2 * i] * w);
-                o[2 * i + 1] = (s16)((float)s_tail[2 * i + 1] * (1.0f - w) + (float)a[2 * i + 1] * w);
-            }
-        else
-            memcpy(o, a, STR_OV * 4);
-        memcpy(o + 2 * STR_OV, a + 2 * STR_OV, (STR_HS - STR_OV) * 4);
-        memcpy(s_tail, a + 2 * STR_HS, STR_OV * 4);
-        s_haveTail = 1;
-        made += STR_HS;
-        s_inPos += (float)STR_HS / s_tempo;
-        seg++;
-    }
-    // drop the input before what the next search may look at
-    if ((u32)s_inPos > STR_SEEK + 64)
-    {
-        u32 drop = (u32)s_inPos - STR_SEEK - 64;
-        memmove(s_in, s_in + 2 * drop, (s_inLen - drop) * 4);
-        s_inLen -= drop;
-        s_inPos -= (float)drop;
-    }
-    return made;
-}
 
 static void submit_frames(const u8 *samples, u32 len);
 
@@ -209,33 +135,27 @@ void xb_audio_sink(void *user, const u8 *samples, u32 len, u32 rate)
     if (!s_voice || rate != s_rate)
     {
         if (create_voice(rate)) return;
-        s_inLen = 0;
-        s_inPos = 0;
-        s_haveTail = 0;
-        s_tempo = 1.0f;
+        hds_stretch_reset(&s_str);
+        hds_stretch_pace_reset(&s_pace);
+        s_paceTick.QuadPart = 0;
     }
     if (s_stretch)
     {
-        u32 frames = len / 4, queued, pending, made;
-        float goal, fill, t;
-        if (frames > STR_IN - s_inLen)
-        {
-            // (cannot keep up: start again from this buffer)
-            s_inLen = 0;
-            s_inPos = 0;
-            s_haveTail = 0;
-        }
-        if (frames > STR_IN) frames = STR_IN;
-        memcpy(s_in + 2 * s_inLen, samples, frames * 4);
-        s_inLen += frames;
-        // tempo from the queue: 1 at the goal (half the target) or more, up to STR_MAX when empty
+        u32 queued, pending, made;
+        LARGE_INTEGER t;
+        float ms = (float)(len / 4) * 1000.0f / (float)s_rate, real, tempo;
+        hds_stretch_push(&s_str, (const s16 *)samples, len / 4);
+        // below full speed the queue is held at two thirds of the target (the pacing keeps it above at full speed)
         pending = pending_frames(&queued);
-        goal = (float)(s_rate * TARGET_MS / 1000) * 0.5f;
-        fill = (float)pending / goal;
-        t = fill >= 1.0f ? 1.0f : 1.0f + (STR_MAX - 1.0f) * (1.0f - fill);
-        s_tempo += (t - s_tempo) * 0.1f;
-        made = stretch_run(8);
+        if (!s_paceFreq.QuadPart) QueryPerformanceFrequency(&s_paceFreq);
+        QueryPerformanceCounter(&t);
+        real = s_paceTick.QuadPart ? (float)((double)(t.QuadPart - s_paceTick.QuadPart) * 1000.0 / (double)s_paceFreq.QuadPart) : ms;
+        s_paceTick = t;
+        tempo = hds_stretch_pace(&s_pace, ms, real, (float)pending * 1000.0f / (float)s_rate, (float)TARGET_MS * (2.0f / 3.0f));
+        made = hds_stretch_pull(&s_str, tempo, s_out, HDS_STRETCH_HOP * 8);
         if (made) submit_frames((const u8 *)s_out, made * 4);
+        s_stats.ratioPermille = (u32)(tempo * 1000.0f + 0.5f);
+        s_stats.fillMs = (u32)((u64)pending * 1000 / s_rate);
         return;
     }
     submit_frames(samples, len);

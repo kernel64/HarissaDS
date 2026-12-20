@@ -13,9 +13,11 @@
 #include "hds_ds.h"
 #include "hds_state.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "../common/hds_endian.h"
+#include "../common/hds_log.h"
 
 #define BUS_HZ 33513982
 #define NONE 0xFFFFFFFFFFFFFFFFull
@@ -148,6 +150,45 @@ static s64 bus_of_tick(s64 t)
 
 static s64 bus_now(HdsDs *ds) { return hds_bus_time(ds, 1); }
 
+// ---- The link to other consoles (hds_air.h; NULL without one) ----
+
+#define TICK_US 1024       // a host with clients says at least this often that it is still silent
+#define POLL_US 512        // how often a listening console looks for a frame (melonDS model)
+#define GAPS 8
+#define HEARD 16
+
+enum { RX_NONE = 0, RX_PENDING, RX_DATA };
+
+struct HdsWifiLink
+{
+    HdsAir air;
+    s64 off;               // air time - global microseconds of the bus clock
+    int client;            // follows a host, up to:
+    u64 horizon;           // (air time)
+    u8 aid;
+    u8 host[6];            // its address
+    u16 clients, expect;   // host: associated clients that follow / were accepted (they need its ticks)
+    u64 promise;           // host: air time up to which the clients were let go
+    u64 lastAckEnd;        // host: end of the last ACK, for the gaps to what came next
+    u32 gap[GAPS];
+    int gaps;
+    u64 poll;              // next look for a frame (Wi-Fi clock)
+    int rxState;
+    u64 rxAt;              // Wi-Fi clock: start (RX_PENDING), end (RX_DATA)
+    HdsAirFrame rx;
+    u32 rxLen;             // length written to the RX buffer (cropped)
+    u16 got;               // replies to the running CMD, one per client in its slot
+    int replyNext;
+    u64 replyAt[16];
+    HdsAirFrame reply[16];
+    int seqSeen;           // last CMD's sequence number
+    u8 heard[HEARD][6];    // addresses frames came from: a frame sent to one of them is acknowledged
+    int nHeard;
+    u64 armAt, armHash;    // W_TXBUF_REPLY1 armed (Wi-Fi clock)
+    HdsAirFrame tx;
+    HdsAirStats stats;
+};
+
 static u64 wclock(const HdsWifi *w, s64 bus)
 {
     return w->on ? w->clk + (u64)(us_tick(bus) - w->clkTick) : w->clk;
@@ -199,6 +240,10 @@ static void set_irq(HdsDs *ds, u16 bits)
     // ARM7 IF bit 24 only on a 0 -> non-zero change of W_IF AND W_IE (GBATEK "DS Wifi Interrupts")
     if (!old && (IO(0x010) & IO(0x012))) hds_irq_raise(ds, 1, HDS_IRQ_WIFI);
 }
+
+// Wi-Fi clock -> air time and back (while the unit is on)
+static u64 air_of(const HdsWifi *w, const HdsWifiLink *l, u64 m) { return (u64)(w->clkTick + (s64)(m - w->clk) + l->off); }
+static u64 clock_of(const HdsWifi *w, const HdsWifiLink *l, u64 air) { return w->clk + (u64)((s64)air - l->off - w->clkTick); }
 
 static void set_status(HdsWifi *w, int s)
 {
@@ -290,9 +335,18 @@ static void power_tx_mode(HdsWifi *w)
 // ---------------------------------------------------------------------------
 // Transmitter
 
-enum { TXP_PREAMBLE = 0, TXP_DATA, TXP_ACKWAIT, TXP_REPLY, TXP_ACKPRE, TXP_ACKDATA, TXP_CMDWAIT };
+enum { TXP_PREAMBLE = 0, TXP_DATA, TXP_ACKWAIT, TXP_REPLY, TXP_ACKPRE, TXP_ACKDATA, TXP_CMDWAIT,
+       TXP_SLOTWAIT, TXP_SLOTDATA };   // slot 5 only: a client's reply (its turn, then the data)
+#define SLOT_REPLY 5
+#define SLOT_EMPTY 6   // ... with no reply armed: the MAC answers with an empty frame
 
 #define ACK_TIMEOUT 314   // SIFS 10 + an ACK at 1 Mbit/s with a long preamble (192 + 14 x 8): retry after it
+
+// The carrier's side of the transmitter (below)
+static void link_send_tx(HdsDs *ds, u64 now);
+static void link_send_ack(HdsDs *ds, u64 now);
+static void link_collect(HdsDs *ds, u64 now);
+static int link_heard(const HdsWifiLink *l, const u8 *mac);
 
 static const u16 s_slotReg[5] = { 0x0A0, 0x090, 0x0A4, 0x0A8, 0x080 };
 
@@ -383,10 +437,14 @@ static void fire_tx(HdsDs *ds, u64 now)
     u16 req;
     update_busy(w);
     if (w->tx.slot >= 0) return;
+    if (ds->wifiLink && ds->wifiLink->rxState == RX_DATA) return;   // a frame is coming in: after it
     req = IO(0x0B6);
     if ((req & 2) && (IO(0x03C) & 0x0200)) power_update(ds, now, 1);   // a CMD wakes the transceiver up (melonDS model)
     if (IO(0x03C) & 0x0200) return;                                     // asleep: waits
     if (w->powerUp) return;
+    // consoles that follow this one run until the time it promised them silence: until then the air is taken (as by
+    // another station's frame); link_moment comes back then
+    if (ds->wifiLink && ds->wifiLink->expect && (s64)(now - clock_of(w, ds->wifiLink, ds->wifiLink->promise)) < 0) return;
     if (req & 0x10) { start_tx(ds, 4, now); return; }
     if (IO(0x004) & 1)   // TX master enable for LOC1-3 (GBATEK W_MODE_RST bit 0)
     {
@@ -411,6 +469,7 @@ static void tx_data_start(HdsDs *ds, u64 now)
     }
     IO(0x268) = (u16)(((t->addr + 0x0C) >> 1) & 0x0FFF);
     IO(0x19C) |= 2;
+    if (ds->wifiLink) link_send_tx(ds, now);
     set_irq(ds, 1 << 7);
     t->phase = TXP_DATA;
     t->end = now + bytes_us(t->rate2, t->len);
@@ -425,6 +484,7 @@ static void tx_loc_done(HdsDs *ds, u64 now)
     // only group addresses (first DA byte bit 0) pass without an ACK; nobody answers anything else
     int group = w->ram[(t->addr + 0x0C + 4) & 0x1FFF] & 1;
     IO(0x19C) &= ~2;
+    if (!group && ds->wifiLink && link_heard(ds->wifiLink, w->ram + ((t->addr + 0x0C + 4) & 0x1FFE))) group = 1;   // acknowledged
     if (!group)
     {
         u16 n = (u16)((IO(0x1C0) & 0xFF) < 0xFF ? (IO(0x1C0) & 0xFF) + 1 : 0xFF);
@@ -489,15 +549,18 @@ static void tx_phase_end(HdsDs *ds, u64 now)
         set_status(w, 5);
         t->phase = TXP_REPLY;
         t->end = now + 16 + (10 + IO(0x0C4)) * (u32)popcount16(t->clients);
+        if (ds->wifiLink) link_collect(ds, now);
         return;
     case TXP_REPLY:
-        t->clientFail = t->clients;   // no slave ever answers
+        t->clientFail = t->clients;   // without a link no slave ever answers
+        if (ds->wifiLink) t->clientFail &= (u16)~ds->wifiLink->got;
         set_status(w, 8);
         IO(0x268) = 0x0FC0;
         t->phase = TXP_ACKPRE;
         t->end = now + preamble_us(w, t->rate2);
         return;
     case TXP_ACKPRE:
+        if (ds->wifiLink) link_send_ack(ds, now);
         set_irq(ds, 1 << 7);
         t->phase = TXP_ACKDATA;
         t->end = now + bytes_us(t->rate2, 32);
@@ -524,7 +587,9 @@ static void tx_phase_end(HdsDs *ds, u64 now)
             ram16w(w, t->addr, t->clientFail ? 0x0005 : 0x0001);
             ram16w(w, t->addr + 2, t->clientFail);
             IO(0x210) = (IO(0x210) + 1) & 0x0FFF;
+            if (ds->wifiLink && !t->clientFail) w->ram[(t->addr + 4) & 0x1FFF] += w->ram[(t->addr + 4) & 0x1FFF] < 0xFF;
             if (!t->clientFail) { tx_cmd_finish(ds, now); return; }
+            if (ds->wifiLink) t->clients = t->clientFail;   // only the missing ones are asked again
             // missing replies: the CMD goes again while W_CMD_COUNT leaves time for an exchange,
             // else IRQ12 when it reaches zero (GBATEK "DS Wifi Multiplay Master")
             if ((IO(0x0EE) & 1) && cmd_left(w, now) >= cmd_exchange_us(w))
@@ -543,6 +608,21 @@ static void tx_phase_end(HdsDs *ds, u64 now)
         }
         return;
     case TXP_CMDWAIT: tx_cmd_finish(ds, now); return;
+    case TXP_SLOTWAIT:
+        set_irq(ds, 1 << 7);
+        set_status(w, 8);
+        t->phase = TXP_SLOTDATA;
+        t->end = now + bytes_us(t->rate2, t->len);
+        return;
+    case TXP_SLOTDATA:
+        if (t->slot == SLOT_EMPTY) IO(0x210) = (IO(0x210) + 1) & 0x0FFF;
+        else if (IO(0x008) & 0x1000)
+        {
+            IO(0x0B8) = 0x0401;
+            set_irq(ds, 1 << 1);
+        }
+        finish_tx(ds, now);
+        return;
     }
 }
 
@@ -616,8 +696,10 @@ static u64 pre_time(const HdsWifi *w, u64 from)
     return p >= from ? p : NONE;
 }
 
+#include "hds_wifi_link.inc"
+
 // The next moment (Wi-Fi clock) at or after `from` that changes the state on its own
-static u64 next_moment(const HdsWifi *w, u64 from, int *kind)
+static u64 next_moment(const HdsWifi *w, const HdsWifiLink *link, u64 from, int *kind)
 {
     u64 m = NONE, t;
     *kind = -1;
@@ -631,6 +713,7 @@ static u64 next_moment(const HdsWifi *w, u64 from, int *kind)
         if (t < m) { m = t; *kind = 2; }
     }
     if (w->tx.slot >= 0 && w->tx.end < m) { m = w->tx.end; *kind = 3; }
+    if (link) link_moment(w, link, from, &m, kind);
     return m;
 }
 
@@ -638,7 +721,7 @@ static void reschedule(HdsDs *ds)
 {
     HdsWifi *w = &ds->wifi;
     int kind;
-    u64 m = next_moment(w, w->syncW + 1, &kind);
+    u64 m = next_moment(w, ds->wifiLink, w->syncW + 1, &kind);
     if (m == NONE)
     {
         hds_sched_cancel(ds, HDS_EV_WIFI);
@@ -655,7 +738,7 @@ static u64 sync(HdsDs *ds)
     for (;;)
     {
         int kind;
-        u64 m = next_moment(w, from, &kind);
+        u64 m = next_moment(w, ds->wifiLink, from, &kind);
         if (m == NONE || m > now) break;
         switch (kind)
         {
@@ -671,6 +754,7 @@ static u64 sync(HdsDs *ds)
             tu_boundary(ds, m);
             break;
         case 3: tx_phase_end(ds, m); break;
+        default: link_event(ds, m, kind); break;
         }
         from = m;
     }
@@ -689,6 +773,7 @@ static void set_on(HdsDs *ds)
     if (on == w->on) return;
     t = us_tick(bus_now(ds));
     if (w->on) w->clk += (u64)(t - w->clkTick);
+    if (ds->wifiLink && !on) link_stop(ds);
     w->clkTick = t;
     w->on = on;
 }
@@ -813,7 +898,7 @@ static u16 reg_read(HdsDs *ds, u32 r, int active, u64 now)
     case 0x21C: return IO(0x010) | IO(0x05C);
     case 0x298: case 0x2B0: return IO(0x084);
     case 0x2A8: return IO(0x238);
-    case 0x0B6: return IO(0x0B6) & 0x1F;
+    case 0x0B6: return (u16)((IO(0x0B6) & 0x1F) | (w->tx.slot >= SLOT_REPLY ? 0x80 : 0));
     case 0x0F0: return (u16)(w->usCompare & 0xFC00);
     case 0x0F2: return (u16)(w->usCompare >> 16);
     case 0x0F4: return (u16)(w->usCompare >> 32);
@@ -980,6 +1065,10 @@ static void reg_write(HdsDs *ds, u32 r, u16 v, u64 now)
         IO(0x090) = v;
         fire_tx(ds, now);
         return;
+    case 0x094:
+        IO(0x094) = v;
+        if (ds->wifiLink && (v & 0x8000)) link_armed(w, ds->wifiLink, now);
+        return;
     case 0x0A0: case 0x0A4: case 0x0A8:
         IO(r) = v;
         fire_tx(ds, now);
@@ -1101,6 +1190,7 @@ static void reset_regs(HdsWifi *w)
 void hds_wifi_reset(HdsDs *ds)
 {
     HdsWifi *w = &ds->wifi;
+    if (ds->wifiLink) link_stop(ds);
     memset(w, 0, sizeof(*w));
     reset_regs(w);
     // baseband read-only registers (GBATEK; DS-Lite reads [5Dh] = 00h)
@@ -1140,6 +1230,14 @@ void hds_wifi_state(HdsStateIO *io, HdsDs *ds)
 {
     HdsWifi *w = &ds->wifi;
     HdsWifiTx *t = &w->tx;
+    HdsWifiTx keep = *t;
+    if (hds_sio_loading(io)) { if (ds->wifiLink) link_stop(ds); }
+    else if (t->slot >= SLOT_REPLY)
+    {
+        // a client's reply on its way belongs to a link, which no state holds
+        memset(t, 0, sizeof(*t));
+        t->slot = -1;
+    }
     hds_sio_marker(io, "WIFI");
     hds_sio_u16s(io, w->io, 0x800);
     hds_sio_block(io, w->ram, sizeof(w->ram));
@@ -1181,6 +1279,8 @@ void hds_wifi_state(HdsStateIO *io, HdsDs *ds)
         t->addr &= 0x1FFE;
         build_map();
     }
+    else
+        *t = keep;
 }
 
 // Formats 1-3 stored the 32 KB region as plain bytes (the last value written to each
@@ -1213,4 +1313,41 @@ void hds_wifi_state_v3(HdsDs *ds, const u8 *old)
     w->io[0x0E8 >> 1] = 0;   // stopped (nothing scheduled for it)
     w->io[0x0EA >> 1] = 0;
     w->on = (ds->powcnt2 & 2) && !(w->io[0x036 >> 1] & 1);
+}
+
+// ---------------------------------------------------------------------------
+// The carrier (hds_air.h)
+
+int hds_ds_set_air(HdsDs *ds, const HdsAir *air)
+{
+    HdsWifiLink *l = ds->wifiLink;
+    if (!l && !air) return 0;
+    sync(ds);
+    if (l)
+    {
+        link_stop(ds);
+        free(l);
+        ds->wifiLink = 0;
+    }
+    if (air)
+    {
+        l = (HdsWifiLink *)calloc(1, sizeof(*l));
+        if (!l) return -1;
+        l->air = *air;
+        l->seqSeen = -1;
+        l->stats.armedMinUs = 0xFFFFFFFFu;
+        ds->wifiLink = l;
+    }
+    reschedule(ds);
+    return 0;
+}
+
+int hds_ds_air_linked(const HdsDs *ds) { return ds->wifiLink && (ds->wifiLink->client || ds->wifiLink->expect); }
+
+u64 hds_ds_air_time(HdsDs *ds) { return (u64)(us_tick(bus_now(ds)) + (ds->wifiLink ? ds->wifiLink->off : 0)); }
+
+void hds_ds_air_stats(const HdsDs *ds, HdsAirStats *s)
+{
+    if (ds->wifiLink) *s = ds->wifiLink->stats;
+    else memset(s, 0, sizeof(*s));
 }

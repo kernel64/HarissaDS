@@ -55,4 +55,7 @@ void xb_gpu2d_draw(IDirect3DTexture9 *out[2]);
 // logs the differences per engine. Waits for the GPU.
 void xb_gpu2d_check(const u8 *const screen[2], u64 frame);
 
+// D3D reported a hung GPU (main.cpp, SetHangCallback): its waits return at once and nothing it draws is new.
+int xb_gpu_hung(void);
+
 #endif
