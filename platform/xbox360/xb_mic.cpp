@@ -15,6 +15,7 @@
 #include "../../core/common/hds_log.h"
 #include "../../core/common/hds_wav.h"
 #include "xb_audio.h"
+#include "xb_files.h"
 #include "xb_mic.h"
 #include "mic/xb_mic_module.h"
 
@@ -92,11 +93,13 @@ static int module_file(const char *path, const void *data, u32 size)
 // 1: s_api is there. Otherwise s_modState / s_modErr say why; tried once a run.
 static int module_load(void)
 {
-    static const char *const place[2] = { "game:\\harissads_mic.xex", "cache:\\harissads_mic.xex" };
+    char sys[XB_PATH];
+    const char *place[2] = { sys, "cache:\\harissads_mic.xex" };
     const char *path = s_modPath;
     double t0 = ms_now();
     HMODULE h;
     if (s_modTried) return s_api != 0;
+    xb_files_system("harissads_mic.xex", sys, sizeof(sys));
     s_modTried = 1;
     if (!path[0])
     {
@@ -869,16 +872,16 @@ void xb_mic_record_start(int seconds)
     s_recLen = 0;
     s_rec = (s16 *)malloc(s_recMax * sizeof(s16));
     if (!s_rec) s_recMax = 0;
-    else HDS_INFO("[mic] recording %d s of the processed stream to game:\\mic_capture.wav", seconds);
+    else HDS_INFO("[mic] recording %d s of the processed stream to game:\\logs\\mic_capture.wav", seconds);
 }
 
 void xb_mic_record_stop(void)
 {
     if (!s_rec) return;
-    if (hds_wav_write_mono16("game:\\mic_capture.wav", s_rec, s_recLen, XB_MIC_RATE) == 0)
-        HDS_INFO("[mic] game:\\mic_capture.wav: %u samples (%.1f s)", s_recLen, s_recLen / (double)XB_MIC_RATE);
+    if (hds_wav_write_mono16("game:\\logs\\mic_capture.wav", s_rec, s_recLen, XB_MIC_RATE) == 0)
+        HDS_INFO("[mic] game:\\logs\\mic_capture.wav: %u samples (%.1f s)", s_recLen, s_recLen / (double)XB_MIC_RATE);
     else
-        HDS_WARN("[mic] cannot write game:\\mic_capture.wav");
+        HDS_WARN("[mic] cannot write game:\\logs\\mic_capture.wav");
     free(s_rec);
     s_rec = 0;
     s_recLen = s_recMax = 0;
@@ -937,7 +940,7 @@ static void test_capture(const char *name, int backend, int seconds, int xhvPort
                  s_xhvBytes[2] - xb0[2], s_xhvBytes[3] - xb0[3]);
     if (len)
     {
-        _snprintf(path, sizeof(path) - 1, "game:\\mic_%s.wav", name);
+        _snprintf(path, sizeof(path) - 1, "game:\\logs\\mic_%s.wav", name);
         path[sizeof(path) - 1] = 0;
         if (hds_wav_write_mono16(path, buf, len, XB_MIC_RATE) == 0) HDS_INFO("[mictest] %s written (%u samples)", path, len);
     }

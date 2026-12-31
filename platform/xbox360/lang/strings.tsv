@@ -97,7 +97,7 @@ The keyboard is not available	Le clavier n'est pas disponible	Die Tastatur ist n
 built-in BIOS	BIOS intégré	eingebautes BIOS	BIOS integrato	BIOS integrado	BIOS integrado	BIOS مدمج	内蔵BIOS
 BIOS dumps	Copies du BIOS	BIOS-Dumps	Dump del BIOS	Volcados de la BIOS	Cópias do BIOS	نسخ BIOS	BIOSダンプ
 A:Start	A:Commencer	A:Starten	A:Avvia	A:Empezar	A:Começar	A:ابدأ	A:スタート
-3D resolution: applies at the next start	Résolution 3D : appliquée au prochain démarrage	3D-Auflösung: gilt ab dem nächsten Start	Risoluzione 3D: applicata al prossimo avvio	Resolución 3D: se aplica en el próximo inicio	Resolução 3D: aplicada no próximo arranque	دقة العرض ثلاثي الأبعاد: تُطبّق عند التشغيل القادم	3D解像度：次の起動から有効です
+Changing the 3D resolution	Changement de la résolution 3D	3D-Auflösung wird geändert	Cambio della risoluzione 3D	Cambiando la resolución 3D	A alterar a resolução 3D	جارٍ تغيير دقة العرض ثلاثي الأبعاد	3D解像度を変更しています
 Settings	Paramètres	Einstellungen	Impostazioni	Ajustes	Definições	الإعدادات	設定
 Language	Langue	Sprache	Lingua	Idioma	Idioma	اللغة	言語
 Screen layout	Disposition des écrans	Bildschirmanordnung	Disposizione degli schermi	Disposición de pantallas	Disposição dos ecrãs	ترتيب الشاشتين	画面の配置
@@ -111,6 +111,8 @@ High-resolution 3D	3D haute résolution	Hochauflösendes 3D	3D ad alta risoluzio
 Statistics	Statistiques	Statistiken	Statistiche	Estadísticas	Estatísticas	الإحصاءات	統計
 Timing	Synchronisation	Timing	Temporizzazione	Sincronización	Sincronização	التوقيت	タイミング
 Auto state	État automatique	Automatischer Stand	Stato automatico	Estado automático	Estado automático	الحالة التلقائية	自動ステート
+Frame skip	Saut d'images	Bilder überspringen	Salto fotogrammi	Salto de fotogramas	Salto de fotogramas	تخطي الإطارات	フレームスキップ
+%d at most	%d au maximum	höchstens %d	%d al massimo	%d como máximo	%d no máximo	%d كحد أقصى	最大 %d
 Rewind (BACK + X)	Retour arrière (BACK + X)	Zurückspulen (BACK + X)	Riavvolgi (BACK + X)	Rebobinar (BACK + X)	Rebobinar (BACK + X)	الإرجاع (BACK + X)	巻き戻し（BACK + X）
 Start screen	Écran de démarrage	Startbildschirm	Schermata iniziale	Pantalla de inicio	Ecrã inicial	شاشة البدء	スタート画面
 Volume	Volume	Lautstärke	Volume	Volumen	Volume	مستوى الصوت	音量
@@ -124,7 +126,8 @@ Auto (%s)	Auto (%s)	Auto (%s)	Auto (%s)	Auto (%s)	Auto (%s)	تلقائي (%s)	�
 Off (fit)	Désactivée (ajusté)	Aus (eingepasst)	Disattivata (adattata)	Desactivada (ajustada)	Desligada (ajustada)	متوقف (ملاءمة)	オフ（画面に合わせる）
 2x (approximate 3D)	2x (3D approximative)	2x (angenähertes 3D)	2x (3D approssimato)	2x (3D aproximado)	2x (3D aproximado)	2x (عرض ثلاثي الأبعاد تقريبي)	2倍（近似3D）
 Off (exact 3D)	Désactivée (3D exacte)	Aus (exaktes 3D)	Disattivato (3D esatto)	Desactivado (3D exacto)	Desligado (3D exato)	متوقف (عرض ثلاثي الأبعاد دقيق)	オフ（正確な3D）
-, next start	, au prochain démarrage	, beim nächsten Start	, al prossimo avvio	, en el próximo inicio	, no próximo arranque	، في التشغيل القادم	、次回起動時
+The 3D resolution could not be changed	La résolution 3D n'a pas pu être changée	Die 3D-Auflösung konnte nicht geändert werden	Impossibile cambiare la risoluzione 3D	No se pudo cambiar la resolución 3D	Não foi possível alterar a resolução 3D	تعذّر تغيير دقة العرض ثلاثي الأبعاد	3D解像度を変更できませんでした
+High-resolution 3D is not available	La 3D haute résolution n'est pas disponible	Hochauflösendes 3D ist nicht verfügbar	Il 3D ad alta risoluzione non è disponibile	El 3D de alta resolución no está disponible	O 3D de alta resolução não está disponível	العرض ثلاثي الأبعاد عالي الدقة غير متاح	高解像度3Dは使用できません
 Noise (blowing)	Bruit (souffle)	Rauschen (Pusten)	Rumore (soffio)	Ruido (soplido)	Ruído (sopro)	ضجيج (نفخ)	ノイズ（息を吹く）
 WAV clip	Extrait WAV	WAV-Clip	Clip WAV	Clip WAV	Clipe WAV	مقطع WAV	WAVクリップ
 WAV clip (none found)	Extrait WAV (aucun trouvé)	WAV-Clip (keiner gefunden)	Clip WAV (nessuno trovato)	Clip WAV (ninguno encontrado)	Clipe WAV (nenhum encontrado)	مقطع WAV (لم يُعثر على أي مقطع)	WAVクリップ（見つかりません）
@@ -293,6 +296,7 @@ Update checked (test run): nothing was replaced.	Mise à jour vérifiée (essai)
 HarissaDS %s is installed. Restarting...	HarissaDS %s est installé. Redémarrage...	HarissaDS %s ist installiert. Neustart...	HarissaDS %s è installato. Riavvio...	HarissaDS %s está instalado. Reiniciando...	HarissaDS %s está instalado. Reiniciando...	تم تثبيت HarissaDS %s. جارٍ إعادة التشغيل...	HarissaDS %s をインストールしました。再起動します...
 The update failed: nothing was changed.	La mise à jour a échoué : rien n'a été modifié.	Das Update ist fehlgeschlagen: nichts wurde geändert.	L'aggiornamento non è riuscito: nulla è stato modificato.	La actualización falló: no se cambió nada.	A atualização falhou: nada foi alterado.	فشل التحديث: لم يتغير أي شيء.	アップデートに失敗しました：何も変更されていません。
 Check for updates	Rechercher les mises à jour	Nach Updates suchen	Cerca aggiornamenti	Buscar actualizaciones	Procurar atualizações	البحث عن تحديثات	アップデートを確認
+Sorting your files by game	Classement de vos fichiers par jeu	Dateien werden nach Spiel sortiert	Ordinamento dei file per gioco	Ordenando tus archivos por juego	Organizando seus arquivos por jogo	جارٍ ترتيب ملفاتك حسب اللعبة	ファイルをゲームごとに整理しています
 Preparing the game	Préparation du jeu	Spiel wird vorbereitet	Preparazione del gioco	Preparando el juego	Preparando o jogo	جارٍ تجهيز اللعبة	ゲームを準備しています
 A zipped game over 128 MB is unpacked to the hard disk once (game:\\romcache\\).	Un jeu zippé de plus de 128 Mo est décompressé une seule fois sur le disque dur (game:\\romcache\\).	Ein gepacktes Spiel über 128 MB wird einmalig auf die Festplatte entpackt (game:\\romcache\\).	Un gioco compresso oltre 128 MB viene estratto una sola volta sul disco rigido (game:\\romcache\\).	Un juego comprimido de más de 128 MB se descomprime una sola vez en el disco duro (game:\\romcache\\).	Um jogo compactado com mais de 128 MB é descompactado uma única vez no disco rígido (game:\\romcache\\).	تُفكّ اللعبة المضغوطة التي يتجاوز حجمها 128 ميغابايت على القرص الصلب مرة واحدة فقط (game:\\romcache\\).	128 MBを超えるZIPのゲームは、ハードディスクに一度だけ展開されます (game:\\romcache\\)。
 Not enough free space on the hard disk to unpack this game (%u MB needed).	Pas assez d'espace libre sur le disque dur pour décompresser ce jeu (%u Mo nécessaires).	Nicht genug freier Speicher auf der Festplatte, um dieses Spiel zu entpacken (%u MB benötigt).	Spazio libero insufficiente sul disco rigido per estrarre questo gioco (servono %u MB).	No hay espacio libre suficiente en el disco duro para descomprimir este juego (se necesitan %u MB).	Não há espaço livre suficiente no disco rígido para descompactar este jogo (são necessários %u MB).	لا توجد مساحة حرة كافية على القرص الصلب لفك هذه اللعبة (المطلوب %u ميغابايت).	このゲームを展開するための空き容量がハードディスクに足りません (%u MB必要)。
@@ -326,6 +330,9 @@ Level	Niveau	Pegel	Livello	Nivel	Nível	المستوى	レベル
 Microphone: %s	Microphone : %s	Mikrofon: %s	Microfono: %s	Micrófono: %s	Microfone: %s	الميكروفون: %s	マイク：%s
 Wireless	Sans fil	Drahtlos	Wireless	Inalámbrico	Sem fios	الاتصال اللاسلكي	ワイヤレス
 Xbox consoles on my network	Consoles Xbox de mon réseau	Xbox-Konsolen in meinem Netzwerk	Console Xbox nella mia rete	Consolas Xbox de mi red	Consolas Xbox da minha rede	أجهزة Xbox على شبكتي	同じネットワークのXbox
+Date and time	Date et heure	Datum und Uhrzeit	Data e ora	Fecha y hora	Data e hora	التاريخ والوقت	日付と時刻
+The console's	Ceux de la console	Von der Konsole	Della console	De la consola	Da consola	من الجهاز	本体と同じ
+Date and time: applies at the next start	Date et heure : appliqué au prochain démarrage	Datum und Uhrzeit: gilt ab dem nächsten Start	Data e ora: applicato al prossimo avvio	Fecha y hora: se aplica en el próximo inicio	Data e hora: aplicado no próximo arranque	التاريخ والوقت: يُطبّق عند التشغيل القادم	日付と時刻：次の起動から有効です
 Wireless: applies at the next start	Sans fil : appliqué au prochain démarrage	Drahtlos: gilt ab dem nächsten Start	Wireless: applicato al prossimo avvio	Inalámbrico: se aplica en el próximo inicio	Sem fios: aplicado no próximo arranque	الاتصال اللاسلكي: يُطبّق عند التشغيل القادم	ワイヤレス：次の起動から有効です
 Linked to %s	Connecté à %s	Verbunden mit %s	Collegato a %s	Conectado a %s	Ligado a %s	متصل بجهاز %s	%sと接続しました
 Wireless link lost	Liaison sans fil perdue	Drahtlose Verbindung verloren	Collegamento wireless perso	Conexión inalámbrica perdida	Ligação sem fios perdida	انقطع الاتصال اللاسلكي	ワイヤレス接続が切れました

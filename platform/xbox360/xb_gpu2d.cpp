@@ -142,7 +142,7 @@ static IDirect3DTexture9 *s_3dDraw;                  // the layer s_use3dGpu cho
 static IDirect3DTexture9 *s_rb[2];                   // per engine, CPU-cached readback (gpu2dcheck)
 static IDirect3DTexture9 *s_rbl[2][5];               // gpu2dcheck: the BG layers and the OBJ layer, CPU-cached
 static IDirect3DTexture9 *s_dummy;                   // bound to our units when we are done
-static DWORD s_edramEnd;                             // first EDRAM tile after these surfaces
+static DWORD s_edramEnd, s_edramEndHi;               // first EDRAM tile after these surfaces; after the 2x ones too
 static IDirect3DSurface9 *s_rt, *s_depth;            // EDRAM 256 x 256, after the back buffer
 static IDirect3DSurface9 *s_rtHi, *s_depthHi;        // hi-res: EDRAM 512 x 384 after those (xb_gpu3d draws there too)
 static IDirect3DTexture9 *s_outHi;                   // hi-res: engine A's picture (512 x 384)
@@ -330,6 +330,46 @@ static int self_test(void)
     return a == 0x04030201u && b == ((40u << 24) | (10u << 16) | (20u << 8) | 30u);
 }
 
+// 2x: the compose shader (its own source), the 512 x 384 targets after ours in EDRAM, engine A's picture. 0, or -1
+// (nothing kept). Made at the first use and kept until the shutdown: the screens may still show s_outHi after the
+// change back to native.
+static int hires_make(void)
+{
+    D3DSURFACE_PARAMETERS sp;
+    u8 *code;
+    u32 n = 0;
+    if (s_outHi) return 0;
+    if (!s_sourceHi) build_source_hi();
+    if (s_sourceHi && (code = xb_shcache_get(s_sourceHi, "ps_compose_hi", "ps_3_0", &n, "gpu2dhi")) != NULL)
+    {
+        s_dev->CreatePixelShader((const DWORD *)code, &s_psComposeHi);
+        free(code);
+    }
+    memset(&sp, 0, sizeof(sp));
+    sp.Base = s_edramEnd;
+    sp.HierarchicalZBase = 0xFFFFFFFF;
+    if (FAILED(s_dev->CreateRenderTarget(512, 384, D3DFMT_A8R8G8B8, D3DMULTISAMPLE_NONE, 0, FALSE, &s_rtHi, &sp))) s_rtHi = NULL;
+    sp.Base = s_edramEnd + XGSurfaceSize(512, 384, D3DFMT_A8R8G8B8, D3DMULTISAMPLE_NONE);
+    sp.HierarchicalZBase = 0;
+    if (FAILED(s_dev->CreateDepthStencilSurface(512, 384, D3DFMT_D24S8, D3DMULTISAMPLE_NONE, 0, FALSE, &s_depthHi, &sp))) s_depthHi = NULL;
+    s_outHi = make_texture(512, 384, D3DFMT_A8R8G8B8, 0);
+    if (s_psComposeHi && s_rtHi && s_depthHi && s_outHi)
+    {
+        s_edramEndHi = sp.Base + XGSurfaceSize(512, 384, D3DFMT_D24S8, D3DMULTISAMPLE_NONE);
+        return 0;
+    }
+    HDS_WARN("[gpu2d] 2x compositing not available (shader %p, targets %p %p, texture %p): native", (void *)s_psComposeHi,
+             (void *)s_rtHi, (void *)s_depthHi, (void *)s_outHi);
+    if (s_psComposeHi) s_psComposeHi->Release();
+    if (s_rtHi) s_rtHi->Release();
+    if (s_depthHi) s_depthHi->Release();
+    if (s_outHi) s_outHi->Release();
+    s_psComposeHi = NULL;
+    s_rtHi = s_depthHi = NULL;
+    s_outHi = NULL;
+    return -1;
+}
+
 int xb_gpu2d_init(IDirect3DDevice9 *dev, const char *cachePath, int check)
 {
     D3DSURFACE_PARAMETERS sp;
@@ -382,38 +422,7 @@ int xb_gpu2d_init(IDirect3DDevice9 *dev, const char *cachePath, int check)
     sp.HierarchicalZBase = 0;
     if (FAILED(dev->CreateDepthStencilSurface(256, 256, D3DFMT_D24S8, D3DMULTISAMPLE_NONE, 0, FALSE, &s_depth, &sp))) s_depth = NULL;
     s_edramEnd = sp.Base + XGSurfaceSize(256, 256, D3DFMT_D24S8, D3DMULTISAMPLE_NONE);
-    if (s_hires > 1)
-    {
-        // 2x: the compose shader (its own source), the 512 x 384 targets, engine A's picture; any failure: native
-        build_source_hi();
-        if (s_sourceHi && (code = xb_shcache_get(s_sourceHi, "ps_compose_hi", "ps_3_0", &n, "gpu2dhi")) != NULL)
-        {
-            dev->CreatePixelShader((const DWORD *)code, &s_psComposeHi);
-            free(code);
-        }
-        sp.Base = s_edramEnd;
-        sp.HierarchicalZBase = 0xFFFFFFFF;
-        if (FAILED(dev->CreateRenderTarget(512, 384, D3DFMT_A8R8G8B8, D3DMULTISAMPLE_NONE, 0, FALSE, &s_rtHi, &sp))) s_rtHi = NULL;
-        sp.Base = s_edramEnd + XGSurfaceSize(512, 384, D3DFMT_A8R8G8B8, D3DMULTISAMPLE_NONE);
-        sp.HierarchicalZBase = 0;
-        if (FAILED(dev->CreateDepthStencilSurface(512, 384, D3DFMT_D24S8, D3DMULTISAMPLE_NONE, 0, FALSE, &s_depthHi, &sp))) s_depthHi = NULL;
-        s_outHi = make_texture(512, 384, D3DFMT_A8R8G8B8, 0);
-        if (!s_psComposeHi || !s_rtHi || !s_depthHi || !s_outHi)
-        {
-            HDS_WARN("[gpu2d] 2x compositing not available (shader %p, targets %p %p, texture %p): native", (void *)s_psComposeHi,
-                     (void *)s_rtHi, (void *)s_depthHi, (void *)s_outHi);
-            if (s_psComposeHi) s_psComposeHi->Release();
-            if (s_rtHi) s_rtHi->Release();
-            if (s_depthHi) s_depthHi->Release();
-            if (s_outHi) s_outHi->Release();
-            s_psComposeHi = NULL;
-            s_rtHi = s_depthHi = NULL;
-            s_outHi = NULL;
-            s_hires = 1;
-        }
-        else
-            s_edramEnd = sp.Base + XGSurfaceSize(512, 384, D3DFMT_D24S8, D3DMULTISAMPLE_NONE);
-    }
+    if (s_hires > 1 && hires_make()) s_hires = 1;   // any failure: native
     if (s_dummy)
     {
         D3DLOCKED_RECT lr;
@@ -587,10 +596,32 @@ void xb_gpu2d_set_gpu3d_layer(IDirect3DTexture9 *layer) { s_3dGpu = layer; }
 
 u32 xb_gpu2d_edram_end(void)
 {
-    return (u32)s_edramEnd;
+    return (u32)(s_hires > 1 ? s_edramEndHi : s_edramEnd);
 }
 
 void xb_gpu2d_set_hires(int scale) { if (!s_ready) s_hires = scale == 2 ? 2 : 1; }
+
+int xb_gpu2d_change_hires(int scale)
+{
+    if (s_ready <= 0) return -1;
+    s_dev->BlockUntilIdle();
+    // (xb_gpu3d is shut down: its layer is gone, a frame not drawn yet too)
+    s_3dGpu = s_3dDraw = NULL;
+    s_use3dGpu = 0;
+    s_pending = 0;
+    s_hires = 1;
+    if (scale != 2) return 0;
+    if (hires_make()) return -1;
+    s_hires = 2;
+    return 0;
+}
+
+void xb_gpu2d_unbind(void)
+{
+    DWORD u;
+    if (!s_dummy) return;
+    for (u = 0; u < 8; u++) s_dev->SetTexture(u, s_dummy);
+}
 
 int xb_gpu2d_hires(void) { return s_ready > 0 ? s_hires : 1; }
 

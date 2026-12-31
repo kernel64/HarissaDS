@@ -862,6 +862,13 @@ void hds_ds_set_gx_word_fast(HdsDs *ds, int on)
     ds->gxWordFast = on ? 1 : 0;
 }
 
+void hds_ds_set_skip_draw(HdsDs *ds, int on)
+{
+    ds->skipDraw = on ? 1 : 0;
+}
+
+int hds_ds_draw_skipped(const HdsDs *ds) { return ds->drawSkipped; }
+
 void hds_ds_set_spi_instant(HdsDs *ds, int on)
 {
     ds->spiInstant = on ? 1 : 0;

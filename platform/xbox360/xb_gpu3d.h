@@ -31,7 +31,11 @@ struct HdsGxRenderIn;
 
 // After xb_gpu2d_init (shares its EDRAM target). Returns 0 or -1.
 int xb_gpu3d_init(IDirect3DDevice9 *dev);
-void xb_gpu3d_shutdown(void);
+void xb_gpu3d_shutdown(void);   // (init may follow: another mode, set by the functions below)
+// What the renderer does since its init: OFF not running, EXACT, 2X (approximate, 512 x 384), REDUCED the approximate
+// mode at the DS's size, or the exact one without its fog / anti-aliasing targets (asked for, or for want of memory)
+enum { XB_GPU3D_OFF, XB_GPU3D_EXACT, XB_GPU3D_2X, XB_GPU3D_REDUCED };
+int xb_gpu3d_mode(void);
 // The core's sink (hds_ds_set_gpu3d, user = the HdsDs): 1 when it rendered the frame.
 int xb_gpu3d_sink(void *user, const struct HdsGxRenderIn *in);
 // The core's join (hds_ds_set_gpu3d_join; also called by the 2D compositor before it reads the layer): a frame the
@@ -68,6 +72,9 @@ void xb_gpu3d_check(struct HdsDs *ds, u64 frame);
 void xb_gpu3d_set_exact(int on, int zenc);
 // Exact mode debug (ini gpu3dexactdbg): 1 texel coordinates, 2 vertex colours written instead of the colour.
 void xb_gpu3d_set_exact_debug(int mode);
+// depth test "equal" within 200h of the depth there, as the DS (default); 0: plain "<="
+void xb_gpu3d_set_equal(int on);
+void xb_gpu3d_set_shadow_run(int on);   // exact mode: one copy for a run of shadow polygons (default)
 // Exact mode: polygons drawn as bands of lines as wide as their spans (1, default) or as their rectangles (0)
 void xb_gpu3d_set_exact_bands(int on);
 void xb_gpu3d_set_exact_band_pad(int px);

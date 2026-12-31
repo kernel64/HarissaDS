@@ -124,11 +124,10 @@ int hds2d_win_v(int active, u32 winv, int line)
 // ---------------------------------------------------------------------------
 // VRAM views
 
-static const u8 *bank_page(HdsDs *ds, const u16 *table, int page, int b)
+static const u8 *bank_page(HdsDs *ds, int page, int b)
 {
-    int first = page;
-    while (first > 0 && (table[first - 1] & (1u << b))) first--;
-    return ds->vram + ds->vramBankOffset[b] + (u32)(page - first) * 0x4000u;
+    // (banks are mapped at multiples of their size: see hds_vram_remap)
+    return ds->vram + ds->vramBankOffset[b] + (((u32)page << 14) & (ds->vramBankSize[b] - 1));
 }
 
 static const u8 *resolve_page(HdsDs *ds, HdsGpu2d *g, const u16 *table, int page, u8 *merge, int *merged)
@@ -138,14 +137,14 @@ static const u8 *resolve_page(HdsDs *ds, HdsGpu2d *g, const u16 *table, int page
     const u8 *one = g->zero;
     if (!mask) return g->zero;
     for (b = 0; b < 9; b++)
-        if (mask & (1u << b)) { one = bank_page(ds, table, page, b); n++; }
+        if (mask & (1u << b)) { one = bank_page(ds, page, b); n++; }
     if (n == 1) return one;
     *merged = 1;
     memset(merge, 0, 0x4000);
     for (b = 0; b < 9; b++)
         if (mask & (1u << b))
         {
-            const u8 *p = bank_page(ds, table, page, b);
+            const u8 *p = bank_page(ds, page, b);
             int i;
             for (i = 0; i < 0x4000; i++) merge[i] |= p[i];
         }
@@ -268,6 +267,7 @@ void hds_gpu2d_reset(HdsDs *ds)
     }
     memset(ds->screen, 0, sizeof(ds->screen));
     for (i = 0; i < HDS_G2D_BANK_PAGES; i++) ds->vramPageGen[i]++;   // VRAM may have been replaced
+    for (i = 0; i < (HDS_VRAM_SIZE >> 10); i++) ds->vramSubGen[i]++;
     ds->g2dDefer = 0;
 }
 
@@ -330,7 +330,7 @@ void hds_gpu2d_reg_written(HdsDs *ds, int engine, u32 off)
     e = &g->e[engine & 1];
     off &= 0xFFE;
     // (engine B's latches stay on this thread while its frame is deferred: no line is queued then)
-    if (on_worker(ds, g, engine & 1) && !e->defer && ((off >= 0x28 && off < 0x30) || (off >= 0x38 && off < 0x40)))
+    if (on_worker(ds, g, engine & 1) && !e->defer && !g->skip && ((off >= 0x28 && off < 0x30) || (off >= 0x38 && off < 0x40)))
     {
         engine_queue(ds, g, engine & 1, JOB_RELOAD, off);   // in order with the engine's lines
         return;
@@ -805,6 +805,10 @@ static void capture_line(HdsDs *ds, HdsGpu2d *g, Gpu2dEngine *e, int line, int d
         // the bank's pages changed (GPU upload caches, hds_g2d.h)
         u32 pg = (u32)(dst - ds->vram) >> 14, k;
         for (k = 0; k < 8; k++) ds->vramPageGen[pg + k]++;
+        // (a line is 512 bytes at most: one KB, or two)
+        k = (u32)(dst - ds->vram) >> 10;
+        ds->vramSubGen[k + ((dOff & 0x1FFFF) >> 10)]++;
+        ds->vramSubGen[k + (((dOff + (u32)width * 2u - 1u) & 0x1FFFF) >> 10)]++;
     }
 }
 
@@ -929,7 +933,7 @@ static void replay_lines(HdsDs *ds, HdsGpu2d *g, Gpu2dEngine *e)
     u32 *regs = e->regs;
     s32 refX[2], refY[2];
     int winV[2], bgMosV = e->bgMosV, objMosV = e->objMosV, l;
-    const u8 *pal = e->pal, *bgExt[4];
+    const u8 *pal = e->pal, *oam = e->oam, *bgExt[4];
     memcpy(refX, e->refX, sizeof(refX));
     memcpy(refY, e->refY, sizeof(refY));
     memcpy(winV, e->winV, sizeof(winV));
@@ -958,6 +962,7 @@ static void replay_lines(HdsDs *ds, HdsGpu2d *g, Gpu2dEngine *e)
             int s, x = r->extSlot - 1;
             for (s = 0; s < 4; s++) e->bgExt[s] = x < 0 ? bgExt[s] : ((e->extAvail[x] >> s) & 1) ? e->extSnap[x][s] : 0;
         }
+        e->oam = r->oamSlot ? e->oamSnap[r->oamSlot - 1] : oam;   // (the next line's OBJs, drawn during this one)
         if (l == 0)
         {
             e->objMosV = 0;
@@ -972,6 +977,7 @@ static void replay_lines(HdsDs *ds, HdsGpu2d *g, Gpu2dEngine *e)
     }
     e->regs = regs;
     e->pal = pal;
+    e->oam = oam;
     memcpy(e->bgExt, bgExt, sizeof(bgExt));
     memcpy(e->refX, refX, sizeof(refX));
     memcpy(e->refY, refY, sizeof(refY));
@@ -1029,9 +1035,11 @@ void hds_gpu2d_oam_write(HdsDs *ds, int engine, u32 off, int size, u32 v)
     e = &g->e[engine & 1];
     if (!e->defer) return;
     if (!e->recLines) return;   // no line has read OAM yet: the frame end reads the new values
+    if (e->oamSnapLines == e->recLines) return;   // every recorded line has its copy already
     // The recorded lines (and one more: OBJs are fetched a line ahead) read OAM at the frame end: a write
     // changes nothing for them if the OBJ it touches shows on none of them, before or after the write (for an
-    // affine parameter: every affine OBJ using that group). Otherwise they are rendered in software first.
+    // affine parameter: every affine OBJ using that group). Otherwise they get a copy of OAM as it was (Castlevania
+    // PoR updates its OBJs around line 60 when a frame takes too long, issue #14).
     lim = e->recLines + 1;
     oam = ds->oam + (e->id ? 0x400 : 0);
     off &= 0x3FF;
@@ -1059,7 +1067,16 @@ void hds_gpu2d_oam_write(HdsDs *ds, int engine, u32 off, int size, u32 v)
             if (j < 128) break;
         }
     }
-    if (hw < size / 2) defer_flush(ds, g, e, HDS_G2D_R_OAM, ds->line);
+    if (hw == size / 2) return;
+    if (e->oamSnaps == HDS_G2D_OAM_SNAPS)
+    {
+        defer_flush(ds, g, e, HDS_G2D_R_OAM, ds->line);
+        return;
+    }
+    memcpy(e->oamSnap[e->oamSnaps], oam, 0x400);
+    e->oamSnaps++;
+    for (k = e->oamSnapLines; k < e->recLines; k++) e->rec[k].oamSlot = (u8)e->oamSnaps;
+    e->oamSnapLines = e->recLines;
 }
 
 void hds_gpu2d_pal_write(HdsDs *ds, int engine, u32 off)
@@ -1162,6 +1179,7 @@ static void defer_start(HdsDs *ds, HdsGpu2d *g)
         e->palSnaps = e->palSnapLines = 0;
         e->extSnaps = e->extSnapLines = 0;
         e->objPalSnaps = e->objPalSnapLines = 0;
+        e->oamSnaps = e->oamSnapLines = 0;
         e->reason = ds->g2dMode ? HDS_G2D_R_NONE : HDS_G2D_R_OFF;
         e->reasonLine = 0;
         e->recPowcnt0 = ds->powcnt1;
@@ -1217,6 +1235,7 @@ static int engine_record(HdsDs *ds, HdsGpu2d *g, Gpu2dEngine *e, int line, u32 p
     r->palSlot = 0;
     r->extSlot = 0;
     r->objPalSlot = 0;
+    r->oamSlot = 0;
     // the 3D line, where and when the render would have taken it (compose's BG0)
     r->line3d = 0;
     if (e->id == 0 && dmode == 1 && (dispcnt & 0x108) == 0x108) r->line3d = hds_gpu3d_line_ref(ds, line);
@@ -1250,6 +1269,7 @@ static void frame_engine(HdsDs *ds, HdsGpu2d *g, int i, HdsG2dEngine *o)
     o->extAvail = e->extAvail;
     o->extSnaps = e->extSnaps;
     o->oam = ds->oam + (i ? 0x400 : 0);
+    o->oamSnap = e->oamSnap[0];
 }
 
 // Line 191 recorded: the deferred engines' frames to the sink.
@@ -1701,6 +1721,21 @@ void hds_gpu2d_sync_worker(HdsDs *ds)
     ds->gx2dPendingA = 0;
 }
 
+// A line of a frame that is not drawn: engine_step's latches (windows, reference points, mosaic counters) and the
+// display FIFO's DMA, which the program can see; nothing else.
+static void engine_skip(HdsDs *ds, HdsGpu2d *g, Gpu2dEngine *e, int line)
+{
+    if (line == 0)
+    {
+        int l;
+        for (l = 193; l < 263; l++) update_windows(e, l);
+        e->bgMosV = e->objMosV = 0;
+    }
+    update_windows(e, line);
+    if (e->id == 0 && line_dmode(e, ds->powcnt1) == 3) fifo_line(ds, g);
+    advance_line(e);
+}
+
 void hds_gpu2d_line(HdsDs *ds, int line)
 {
     HdsGpu2d *g = G(ds);
@@ -1711,9 +1746,24 @@ void hds_gpu2d_line(HdsDs *ds, int line)
         // the display FIFO starts over (its contents stay)
         g->captureOn = (ds->io2dA[0x64 >> 2] & 0x80000000u) != 0;
         g->fifoWr = g->fifoRd = 0;
-        defer_start(ds, g);
+        g->skip = ds->drawSkipped = ds->skipDraw && !g->captureOn;
+        if (g->skip)
+        {
+            hds_gpu2d_sync(ds);   // the engines' latches come back to this thread
+            hds_gpu3d_skip(ds);
+        }
+        else defer_start(ds, g);
     }
     g->fifoLineValid = 0;
+    if (g->skip)
+    {
+        HDS_PROF_BEGIN(prof, HDS_PROF_2D_A);
+        engine_skip(ds, g, &g->e[0], line);
+        engine_skip(ds, g, &g->e[1], line);
+        if (line == 191) g->skip = 0;   // V-Blank and its register writes go the usual way
+        HDS_PROF_END(prof);
+        return;
+    }
     {
         HDS_PROF_BEGIN(prof, HDS_PROF_2D_A);
         if (g->e[0].defer && engine_record(ds, g, &g->e[0], line, ds->powcnt1)) {}
@@ -1896,6 +1946,7 @@ void hds_gpu2d_state(HdsStateIO *io, HdsDs *ds)
     {
         int k;
         for (k = 0; k < HDS_G2D_BANK_PAGES; k++) ds->vramPageGen[k]++;   // VRAM replaced (GPU upload caches)
+        for (k = 0; k < (HDS_VRAM_SIZE >> 10); k++) ds->vramSubGen[k]++;
     }
 }
 

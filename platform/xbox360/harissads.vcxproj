@@ -120,6 +120,7 @@
     <ClCompile Include="xb_ui.cpp" />
     <ClCompile Include="xb_lang.cpp" />
     <ClCompile Include="xb_log.cpp" />
+    <ClCompile Include="xb_files.cpp" />
     <ClCompile Include="xb_net.cpp">
       <AdditionalIncludeDirectories>..\..\third_party\bearssl\inc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>

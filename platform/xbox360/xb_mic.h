@@ -76,9 +76,9 @@ const char *xb_mic_backend_name(int backend);
 const char *xb_mic_state_name(int state);
 
 // Diagnostics. ini mictest=SECONDS: every backend tried in turn (log lines "[mictest] ...", each API's result and
-// time, the device ports, callbacks, level), raw capture written to game:\mic_<backend>.wav; force = 1 also calls
+// time, the device ports, callbacks, level), raw capture written to game:\logs\mic_<backend>.wav; force = 1 also calls
 // NuiAudioCreate when no Kinect is reported. ini micrec=SECONDS: the processed stream of a game run written to
-// game:\mic_capture.wav (xb_mic_record_stop at the end of the game, or when full).
+// game:\logs\mic_capture.wav (xb_mic_record_stop at the end of the game, or when full).
 void xb_mic_test(int seconds, int force);
 void xb_mic_record_start(int seconds);
 void xb_mic_record_stop(void);

@@ -9,6 +9,7 @@
 #include "../../core/common/hds_prof.h"
 #include "../../core/ds/hds_ds.h"
 #include "../../core/ds/hds_gx.h"
+#include "../../core/ds/hds_gx_levels.h"
 #include "xb_gpu2d.h"
 #include "xb_shcache.h"
 #include "xb_gpu3d_kernel.h"
@@ -41,7 +42,8 @@ static const char s_source[] =
     // the pixel (x, y) covers [x, x + 1): its sample point is x + 0.5
     "    o.p = float4(((i.p.x - cVp.x) * cVp.y - 1.0f) * w, (1.0f - (i.p.y - cVp.x) * cVp.z) * w, i.p.z * (1.0f / 16777216.0f) * w, w);\n"
     "    o.c = i.c;\n"
-    "    o.d = float4(i.p.z * (1.0f / 16777216.0f), 0.0f, 0.0f, 0.0f);\n"
+    // (d.y / d.z: the depth linear on the screen, as the depth buffer gets it with Z-buffering)
+    "    o.d = float4(i.p.z * (1.0f / 16777216.0f), i.p.z * (1.0f / 16777216.0f) * w, w, 0.0f);\n"
     "    float wl = i.t.w - floor(i.t.w / 8.0f) * 8.0f, hl = floor(i.t.w / 8.0f);\n"
     "    float textured = floor(i.t.z / 4.0f);\n"
     "    o.t = float4(i.t.x / (exp2(wl) * 128.0f), i.t.y / (exp2(hl) * 128.0f), i.t.z - textured * 4.0f, textured);\n"
@@ -116,6 +118,18 @@ static const char s_source[] =
     // comes from the perspective-correct attribute instead of the linearly interpolated position z
     "struct PSW { float4 c : COLOR0; float z : DEPTH; };\n"
     "PSW ps_poly_w(VO i) { PSW o; o.c = shade(i); o.z = i.d.x; return o; }\n"
+    // depth test "equal" (polygon attribute bit 14): the DS draws where the depth is within 200h of the one there,
+    // on both sides. No D3D test does that: the shader compares with a copy of the depth buffer (depth test off).
+    // cEq.y: 1 / the copy's size
+    "sampler sEq : register(s6);\n"
+    "float4 cEq : register(c8);\n"
+    "void eq_test(float z, float2 vp)\n"
+    "{\n"
+    "    float2 px = floor(vp + 0.25f);\n"
+    "    clip(512.5f / 16777216.0f - abs(z - tex2Dlod(sEq, float4((px + 0.5f) * cEq.y, 0.0f, 0.0f)).x));\n"
+    "}\n"
+    "float4 ps_poly_eq(VO i, float2 vp : VPOS) : COLOR0 { eq_test(i.d.y / i.d.z, vp); return shade(i); }\n"
+    "PSW ps_poly_w_eq(VO i, float2 vp : VPOS) { PSW o; eq_test(i.d.x, vp); o.c = shade(i); o.z = i.d.x; return o; }\n"
     // the packing pass: full-screen, positions in pixels
     "struct VOM { float4 p : POSITION; float4 tc : TEXCOORD0; };\n"
     "VOM vs_main(float4 p : POSITION)\n"
@@ -179,6 +193,12 @@ static const char s_exactEntries[] =
     // the layer under the edge without its depth test), 2 = only those that fail it (tested against that layer's
     // depth); y: depth test "equal" (<=); z, w: the top depth copy's slot (texels)
     "float4 cSnap : register(c3);\n"
+    // variant for the polygons with the depth test "equal" (attribute bit 14: within 200h of the depth there, on both
+    // sides): sampler 6 a copy of the depth buffer (D24S8), cEq.x 1 = test against it (the depth test is off then)
+    "#ifdef HDS_EQ\n"
+    "sampler sEq : register(s6);\n"
+    "float4 cEq : register(c8);\n"
+    "#endif\n"
     "float sk_z3(float4 v) { return floor(v.r * 255.0f + 0.5f) * 65536.0f + floor(v.g * 255.0f + 0.5f) * 256.0f + floor(v.b * 255.0f + 0.5f); }\n"
     // x: 1 when the texture is an atlas page (sampled at the texture's place there), else the texture's own
     "float4 cTex : register(c2);\n"
@@ -264,10 +284,24 @@ static const char s_exactEntries[] =
     "    float li = y - (yl - lines * 256.0f);\n"
     "    clip(li);\n"
     "    clip(lines - 1.0f - li);\n"
+    "    float pnum = floor(i.t.x + 0.5f), pidh = floor(pnum * (1.0f / 256.0f)), pidl = pnum - pidh * 256.0f;\n"
+    // the anti-aliasing pass: only the edge pixels (coverage below 31), and not the polygon that is on top there.
+    // First of all: most pixels of that pass end here, before the records are read
+    "    float out0 = 0.0f;\n"
+    "    [branch] if (cPass.x > 0.5f)\n"
+    "    {\n"
+    "        float4 w0 = tex2Dlod(sAux2, float4((x + 0.5f) / 256.0f, (y + 0.5f) / 256.0f, 0.0f, 0.0f));\n"
+    "        out0 = (w0.r > 0.98f || abs(floor(w0.g * 255.0f + 0.5f) - pidl) + abs(floor(w0.b * 255.0f + 0.5f) - pidh) < 0.5f) ? 1.0f : 0.0f;\n"
+    "    }\n"
+    "    [branch] if (out0 > 0.5f)\n"
+    "    {\n"
+    "        clip(-1.0f);\n"
+    "        o.c = float4(0.0f, 0.0f, 0.0f, 0.0f); o.x = o.c; o.w = o.c; o.z = 0.0f;\n"
+    "        return o;\n"
+    "    }\n"
     "    float idx = base + li;\n"
     "    float4 R0 = rec(idx, 0.0f), R1 = rec(idx, 1.0f);\n"
     "    float keep = sk_covered(R0, R1, x);\n"
-    "    float pnum = floor(i.t.x + 0.5f), pidh = floor(pnum * (1.0f / 256.0f)), pidl = pnum - pidh * 256.0f;\n"
     "    float polyId = floor(i.t.z + 0.5f);\n"
     // a shadow polygon (not the mask) leaves out the pixels whose opaque polygon has its ID (pixel_test);
     // sampler 3: the third target resolved after the opaque polygons
@@ -275,12 +309,6 @@ static const char s_exactEntries[] =
     "    {\n"
     "        float se = floor(tex2Dlod(sAux2, float4((x + 0.5f) / 256.0f, (y + 0.5f) / 256.0f, 0.0f, 0.0f)).a * 255.0f + 0.5f);\n"
     "        keep = abs(se - floor(se * (1.0f / 64.0f)) * 64.0f - polyId) < 0.5f ? 0.0f : keep;\n"
-    "    }\n"
-    // the anti-aliasing pass: only the edge pixels (coverage below 31), and not the polygon that is on top there
-    "    [branch] if (cPass.x > 0.5f)\n"
-    "    {\n"
-    "        float4 w0 = tex2Dlod(sAux2, float4((x + 0.5f) / 256.0f, (y + 0.5f) / 256.0f, 0.0f, 0.0f));\n"
-    "        keep = (w0.r > 0.98f || abs(floor(w0.g * 255.0f + 0.5f) - pidl) + abs(floor(w0.b * 255.0f + 0.5f) - pidh) < 0.5f) ? 0.0f : keep;\n"
     "    }\n"
     // pixels left out end here: a real branch, so that the rest of the pipeline is skipped for whole groups of pixels
     // (clip alone does not stop the work; most of a polygon's rectangle is outside it)
@@ -358,10 +386,21 @@ static const char s_exactEntries[] =
     "    float z = min(max(a.x, 0.0f), 16777215.0f);\n"
     // (the anti-aliasing pass: a translucent pixel that passes the top's depth test is blended into the layer under
     // the edge as well, one that fails it is tested against that layer: pixel_test / pixel_write)
+    "#ifdef HDS_EQ\n"
+    "    [branch] if (cEq.x > 0.5f)\n"
+    "    {\n"
+    "        float zq = floor(tex2Dlod(sEq, float4((x + 0.5f) / 256.0f, (y + 0.5f) / 256.0f, 0.0f, 0.0f)).x * 16777215.0f + 0.5f);\n"
+    "        clip(512.5f - abs(z - zq));\n"
+    "    }\n"
+    "#endif\n"
     "    [branch] if (cSnap.x > 0.5f)\n"
     "    {\n"
     "        float zt = sk_z3(tex2Dlod(sSnap, float4((x + 0.5f + cSnap.z) * (1.0f / 2048.0f), (y + 0.5f + cSnap.w) * (1.0f / 1024.0f), 0.0f, 0.0f)));\n"
+    "#ifdef HDS_EQ\n"
+    "        float pt = abs(z - zt) < 512.5f ? 1.0f : 0.0f;\n"
+    "#else\n"
     "        float pt = (cSnap.y > 0.5f ? z <= zt : z < zt) ? 1.0f : 0.0f;\n"
+    "#endif\n"
     "        clip(cSnap.x < 1.5f ? pt - 0.5f : 0.5f - pt);\n"
     "    }\n"
     "    float ze = (cFrame.y < 0.5f && z >= 8388608.0f) ? z + 1.0f : z;\n"
@@ -464,6 +503,12 @@ static IDirect3DDevice9 *s_dev;
 static HdsDs *s_ds;
 static IDirect3DVertexShader9 *s_vsPoly, *s_vsMain;
 static IDirect3DPixelShader9 *s_psPoly, *s_psPolyW, *s_psPack, *s_psPackHi;
+// depth test "equal": the shaders' variants, and the copy of the depth buffer they compare with (made before such a
+// batch when the depth buffer was written since the last copy)
+static IDirect3DPixelShader9 *s_psPolyEq, *s_psPolyWEq, *s_psExactEq;
+static IDirect3DTexture9 *s_eqTex;
+static u64 s_eqCopies, s_eqBatches;
+static int s_eqOn = 1;   // ini gpu3deq=0: the plain "<=" test of 0.2.0 (shadows cut on the ground)
 static int s_hires = 1;   // xb_gpu3d_set_hires: 2 = the approximate mode draws at 512 x 384
 static IDirect3DVertexDeclaration9 *s_declPoly, *s_declMain;
 static IDirect3DTexture9 *s_color;          // the polygons' colours (tiled, Resolve)
@@ -476,6 +521,7 @@ static u64 s_frames, s_taken, s_declined, s_polys, s_draws, s_texNew;
 static u64 s_now;          // frames seen, never reset (s_frames is the log's count): the texture cache's clock
 static u64 s_texMiss;      // frames in software because a texture found no place in the cache
 static u64 s_texStale, s_texNoGen, s_texSame;   // + known textures whose pages changed but not their bytes   // decodes of a known texture whose VRAM changed; of merged-slot textures
+static u64 s_tLevels, s_tTex;   // inside s_tVerts: reorder_translucent, tex_memo
 static u64 s_tPrep, s_tOrder, s_tVerts, s_tDraw;   // time base ticks per phase of the sink
 // exact mode: records (this thread's share, then the wait for the helpers; the helpers' own time), the AA layer pass
 static u64 s_tRec0, s_tRecWait, s_tRecHelp[2], s_tAa;
@@ -537,6 +583,7 @@ static u64 s_exRecs, s_exOverflow, s_exBad;
 static int s_exBands = 1;
 static int s_exBandPad = 1;   // bands widened by this many pixels each side (ini gpu3dexactbandpad)
 static int s_exReorder = 1;
+static int s_exShadowRun = 1;   // consecutive shadow polygons in one group (ini gpu3dshadowrun=0: a copy for each)
 static int s_exAaLevel = 1;   // A/B: anti-aliasing pass copies per level (1) or per strict level (0)
 static u64 s_exReordered;
 static int s_exNoAa;   // debug (ini gpu3dexactnoaa=1): no anti-aliasing layer pass (not exact; to measure its cost)
@@ -656,6 +703,16 @@ void xb_gpu3d_set_exact_his(int on)
     s_exHis = on ? 1 : 0;
 }
 
+void xb_gpu3d_set_shadow_run(int on)
+{
+    s_exShadowRun = on ? 1 : 0;
+}
+
+void xb_gpu3d_set_equal(int on)
+{
+    s_eqOn = on ? 1 : 0;
+}
+
 void xb_gpu3d_set_exact_debug(int mode)
 {
     s_exactDbg = mode;
@@ -695,6 +752,20 @@ static int exact_init(void)
     {
         s_dev->CreatePixelShader((const DWORD *)code, &s_psExact);
         free(code);
+    }
+    {
+        char *eq = (char *)malloc(n + 32);
+        if (eq)
+        {
+            strcpy(eq, "#define HDS_EQ 1\n");
+            strcat(eq, src);
+            if ((code = compile_src(eq, "ps_exact", "ps_3_0")) != NULL)
+            {
+                s_dev->CreatePixelShader((const DWORD *)code, &s_psExactEq);
+                free(code);
+            }
+            free(eq);
+        }
     }
     if ((code = compile_src(src, "ps_pack_x", "ps_3_0")) != NULL)
     {
@@ -904,15 +975,18 @@ static int gen_range(const u8 *const *slots, int nslots, u32 slotBytes, u32 addr
     {
         int s = (int)(a / slotBytes);
         const u8 *p;
-        u32 off, page;
+        u32 off, n;
         if (s >= nslots) return 0;
         p = slots[s];
         if (!p) { a = (a / 0x4000u + 1u) * 0x4000u; continue; }   // unmapped: reads 0, no generation
         if (p < s_ds->vram || p >= s_ds->vram + HDS_VRAM_SIZE) return -1;   // a merged slot: no generation
         off = (u32)(p - s_ds->vram) + (a % slotBytes);
-        page = off >> 14;
-        if (page >= 41) return -1;
-        *h = *h * 31u + s_ds->vramPageGen[page] + 1u;
+        // up to the end of this 16 KB page, KB by KB (small textures share their page with ones that change)
+        n = (a / 0x4000u + 1u) * 0x4000u;
+        if (n > end) n = end;
+        n = off + (n - a);
+        if (n > HDS_VRAM_SIZE) return -1;
+        for (off >>= 10; off < (n + 1023u) >> 10; off++) *h = ((*h ^ s_ds->vramSubGen[off]) * 0x01000193u ^ off) * 0x01000193u;
         a = (a / 0x4000u + 1u) * 0x4000u;
     }
     return 0;
@@ -1210,6 +1284,62 @@ static void resolve_tex(DWORD flags, const D3DRECT *r, IDirect3DTexture9 *t, con
     if (s_exInval) s_dev->InvalidateResourceGpuCache(t, D3DINVALIDATEGPUCACHE_INLINE);
 }
 
+// Depth test "equal": before a batch that has it (not a shadow polygon: its stencil marks follow the depth test).
+// Copies the depth buffer when it was written since the last copy. The polygons of one batch are tested against the
+// same copy: what they write themselves is within the test's margin of it. 0: the plain "<=" test (no resources).
+static int eq_prepare(const Batch *b, int *dirty)
+{
+    if (!b->zequal || b->shadow || !s_eqTex || !s_eqOn) return 0;
+    if (*dirty)
+    {
+        D3DRECT r;
+        D3DPOINT pt;
+        r.x1 = 0; r.y1 = 0; r.x2 = 256 * s_hires; r.y2 = 192 * s_hires;
+        pt.x = 0; pt.y = 0;
+        resolve_tex(D3DRESOLVE_DEPTHSTENCIL, &r, s_eqTex, &pt, 0, 0, NULL, 1.0f, 0, NULL);
+        *dirty = 0;
+        s_eqCopies++;
+    }
+    s_eqBatches++;
+    return 1;
+}
+
+static void eq_const(int on)
+{
+    float c[4] = { on ? 1.0f : 0.0f, 1.0f / (256.0f * (float)s_hires), 0.0f, 0.0f };
+    s_dev->SetPixelShaderConstantF(8, c, 1);
+}
+
+static HDS_INLINE D3DCMPFUNC zfunc_of(const Batch *b, int eq)
+{
+    return eq ? D3DCMP_ALWAYS : b->zequal ? D3DCMP_LESSEQUAL : D3DCMP_LESS;
+}
+
+// The anti-aliasing pass, before its first copy: a small draw that writes nothing (see s_exAaFence).
+static void aa_quiet_draw(int set, int his)
+{
+    static const float q[3][4] = { { -0.25f, -0.25f, 0, 1 }, { 31.75f, -0.25f, 0, 1 }, { -0.25f, 31.75f, 0, 1 } };
+    if (!s_exAaQuiet || !s_psAaMask) return;
+    s_dev->SetRenderState(D3DRS_ZENABLE, FALSE);
+    s_dev->SetRenderState(D3DRS_STENCILENABLE, FALSE);
+    s_dev->SetRenderState(D3DRS_HISTENCILENABLE, FALSE);
+    s_dev->SetRenderState(D3DRS_COLORWRITEENABLE, 0);
+    s_dev->SetRenderState(D3DRS_COLORWRITEENABLE1, 0);
+    s_dev->SetVertexDeclaration(s_declMain);
+    s_dev->SetVertexShader(s_vsMain);
+    s_dev->SetPixelShader(s_psAaMask);
+    s_dev->DrawPrimitiveUP(D3DPT_TRIANGLELIST, 1, q, sizeof(q[0]));
+    s_dev->SetRenderState(D3DRS_ZENABLE, TRUE);
+    s_dev->SetRenderState(D3DRS_STENCILENABLE, TRUE);
+    if (his) s_dev->SetRenderState(D3DRS_HISTENCILENABLE, TRUE);
+    s_dev->SetRenderState(D3DRS_COLORWRITEENABLE, 0xF);
+    s_dev->SetRenderState(D3DRS_COLORWRITEENABLE1, 0xF);   // (set again for each batch)
+    s_dev->SetVertexDeclaration(s_declPoly);
+    s_dev->SetStreamSource(0, s_vb[set], 0, sizeof(PolyVtx));
+    s_dev->SetVertexShader(s_vsExact);
+    s_dev->SetPixelShader(s_psExact);
+}
+
 // exact mode: the rectangle a group of translucent batches covers, from batch i to the next copy of the
 // target (another group; in the anti-aliasing pass also a same-ID overlap), 32 x 8 aligned for Resolve.
 // The group's shader reads the copy under its own pixels only, so the rest of the copy may stay stale.
@@ -1266,13 +1396,12 @@ static u32 s_spanAll[REC_MAX];
 // stay in place, as barriers (the stencil marks and their clears are not per pixel).
 static u16 s_perm[HDS_GX_MAX_POLYS];        // the draw order: indexes of s_order2
 static u32 s_lvM[HDS_GX_MAX_POLYS], s_lvS[HDS_GX_MAX_POLYS];
-static u16 s_pxM[256 * 192], s_pxS[256 * 192];
-static u8 s_pxId[256 * 192];
+static HdsGxLevels s_levels;   // (runs of pixels: asking pixel by pixel took 2 to 3 ms with full-screen translucent layers)
 static u64 s_lvKey[HDS_GX_MAX_POLYS];
 
 static int reorder_translucent(const HdsGxRenderIn *in, const u16 *order, int n, u32 disp)
 {
-    int k, t = -1, maxM = 0, maxS = 0, baseM = 0, baseS = 0;
+    int k, t = -1, maxM = 0, maxS = 0, baseM = 0, baseS = 0, run = 0;
     for (k = 0; k < n; k++) s_perm[k] = (u16)k;
     if (!s_exReorder || !(disp & 8)) return 0;
     for (k = 0; k < n; k++)
@@ -1280,9 +1409,7 @@ static int reorder_translucent(const HdsGxRenderIn *in, const u16 *order, int n,
     if (t < 0) return 0;
     for (k = t; k < n; k++)
         if (!hds_gx_poly_translucent(&in->polys[order[k]], disp) || s_recGot[k] < 0) return 0;
-    memset(s_pxM, 0, sizeof(s_pxM));
-    memset(s_pxS, 0, sizeof(s_pxS));
-    memset(s_pxId, 0, sizeof(s_pxId));
+    hds_gx_lv_reset(&s_levels);
     for (k = t; k < n; k++)
     {
         const HdsGxPoly *p = &in->polys[order[k]];
@@ -1290,11 +1417,25 @@ static int reorder_translucent(const HdsGxRenderIn *in, const u16 *order, int n,
         int m, sl;
         if (((p->attr >> 4) & 3) == 3)
         {
-            // a shadow polygon: a level of its own, everything after it above
-            m = baseM = ++maxM;
-            sl = baseS = ++maxS;
+            // a shadow polygon: a level of its own, everything after it above. Not masks (ID not 0) one after the other
+            // share theirs: each clears the marks of the pixels it tests, so a pixel blends once at most in the run
+            // (Spirit Tracks: 40 of them a frame, 40 copies of the picture)
+            int shadow = ((p->attr >> 24) & 63) != 0;
+            if (!shadow || !run || !s_exShadowRun)
+            {
+                maxM++;
+                maxS++;
+            }
+            m = baseM = maxM;
+            sl = baseS = maxS;
+            run = shadow;
+            s_lvM[k] = (u32)m;
+            s_lvS[k] = (u32)sl;
+            s_lvKey[k - t] = ((u64)m << 40) | ((u64)sl << 20) | (u64)k;
+            continue;
         }
-        else if (!s_recGot[k] || si->xmax < si->xmin)
+        run = 0;
+        if (!s_recGot[k] || si->xmax < si->xmin)
         {
             m = baseM + 1;   // (no pixels: not drawn)
             sl = baseS + 1;
@@ -1302,34 +1443,14 @@ static int reorder_translucent(const HdsGxRenderIn *in, const u16 *order, int n,
         else
         {
             const u32 *spans = s_spanAll + s_recOff[k];
-            int id = (int)((p->attr >> 24) & 63) + 1, hm = baseM, hs = baseS, l, fmt = (int)((p->tex >> 26) & 7);
+            int id = (int)((p->attr >> 24) & 63) + 1, hm = baseM, hs = baseS, fmt = (int)((p->tex >> 26) & 7);
             // alpha-31 texels of A3I5 / A5I3 are opaque pixels (drawn as such, see split): a later polygon of
             // its ID is not skipped there, it blends over them, so it needs a later copy
             int setId = (disp & 1) && (fmt == 1 || fmt == 6) && ((p->attr >> 16) & 31) == 31 ? 0 : id;
-            for (l = 0; l < si->lines; l++)
-            {
-                u32 x = spans[l] & 0xFFFF, x1 = spans[l] >> 16, o = (u32)(si->y0 + l) * 256;
-                if (x1 > 256) x1 = 256;
-                for (; x < x1; x++)
-                {
-                    int vm = s_pxM[o + x] - (s_pxId[o + x] == id ? 1 : 0), vs = s_pxS[o + x];
-                    if (vm > hm) hm = vm;
-                    if (vs > hs) hs = vs;
-                }
-            }
+            hds_gx_lv_top(&s_levels, spans, si->y0, si->lines, id, &hm, &hs);
             m = hm + 1;
             sl = hs + 1;
-            for (l = 0; l < si->lines; l++)
-            {
-                u32 x = spans[l] & 0xFFFF, x1 = spans[l] >> 16, o = (u32)(si->y0 + l) * 256;
-                if (x1 > 256) x1 = 256;
-                for (; x < x1; x++)
-                {
-                    s_pxM[o + x] = (u16)m;
-                    s_pxS[o + x] = (u16)sl;
-                    s_pxId[o + x] = (u8)setId;
-                }
-            }
+            hds_gx_lv_draw(&s_levels, spans, si->y0, si->lines, setId, m, sl);
         }
         if (m > maxM) maxM = m;
         if (sl > maxS) maxS = sl;
@@ -1634,7 +1755,11 @@ static int sink_run(void *user, const HdsGxRenderIn *in, int resumed)
             if (rec_all(in, s_order2, n, recs, 0)) overflow = 1;
         }
         if (s_exact && !overflow)
+        {
+            u64 t0 = tb_now();
             reordered = reorder_translucent(in, s_order2, n, disp);
+            s_tLevels += tb_now() - t0;
+        }
         else
         {
             // (s_perm is only set by reorder_translucent: without it the approximate mode drew polygon 0 n times)
@@ -1675,7 +1800,9 @@ static int sink_run(void *user, const HdsGxRenderIn *in, int resumed)
             else if (!poly_drawn(p)) continue;
             if (textured)
             {
+                u64 t0 = tb_now();
                 te = tex_memo(in, p->tex, p->pltt);
+                s_tTex += tb_now() - t0;
                 tex = te ? te->t : NULL;
                 if (!tex)
                 {
@@ -2012,6 +2139,8 @@ static int sink_run(void *user, const HdsGxRenderIn *in, int resumed)
         if (aux) s_dev->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
         s_dev->SetVertexDeclaration(s_declPoly);
         s_dev->SetStreamSource(0, s_vb[set], 0, sizeof(PolyVtx));
+        IDirect3DPixelShader9 *psNorm, *psEq;
+        int eqDirty = 1, eqNow = 0;   // (eq_prepare)
         c0[0] = (disp & 2) ? 1.0f : 0.0f;
         c0[1] = c0[2] = c0[3] = 0.0f;
         if (s_exact)
@@ -2039,6 +2168,18 @@ static int sink_run(void *user, const HdsGxRenderIn *in, int resumed)
             // W-buffering: every polygon of a frame shares the mode (SWAP_BUFFERS)
             s_dev->SetPixelShader(in->npolys > 0 && in->polys[0].wbuffer ? s_psPolyW : s_psPoly);
         }
+        {
+            int wb = in->npolys > 0 && in->polys[0].wbuffer;
+            psNorm = s_exact ? s_psExact : wb ? s_psPolyW : s_psPoly;
+            psEq = s_exact ? s_psExactEq : wb ? s_psPolyWEq : s_psPolyEq;
+        }
+        s_dev->SetTexture(6, s_eqTex ? s_eqTex : s_white);
+        s_dev->SetSamplerState(6, D3DSAMP_MINFILTER, D3DTEXF_POINT);
+        s_dev->SetSamplerState(6, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
+        s_dev->SetSamplerState(6, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+        s_dev->SetSamplerState(6, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+        s_dev->SetSamplerState(6, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+        eq_const(1);
         s_dev->SetPixelShaderConstantF(0, c0, 1);
         {
             static const float zero[4] = { 0, 0, 0, 0 };
@@ -2084,6 +2225,12 @@ static int sink_run(void *user, const HdsGxRenderIn *in, int resumed)
                 pt.x = (slot & 7) * 256; pt.y = (slot >> 3) * 192;
                 resolve_tex(D3DRESOLVE_RENDERTARGET1, &r, s_snapTex[b->snap / SNAP_PER_TEX], &pt, 0, 0, NULL, 0.0f, 0, NULL);
                 snapTaken = b->snap + 1;
+            }
+            {
+                int e = psEq ? eq_prepare(b, &eqDirty) : 0;
+                if (e != eqNow) s_dev->SetPixelShader(e ? psEq : psNorm);
+                eqNow = e;
+                if ((b->zwrite || b->split) && b->shadow != 1) eqDirty = 1;
             }
             s_dev->SetTexture(0, b->tex ? b->tex : s_white);
             if (s_exact)
@@ -2131,7 +2278,7 @@ static int sink_run(void *user, const HdsGxRenderIn *in, int resumed)
                     else
                         s_dev->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
                     s_dev->SetRenderState(D3DRS_ZWRITEENABLE, TRUE);
-                    s_dev->SetRenderState(D3DRS_ZFUNC, b->zequal ? D3DCMP_LESSEQUAL : D3DCMP_LESS);
+                    s_dev->SetRenderState(D3DRS_ZFUNC, zfunc_of(b, eqNow));
                     s_dev->SetRenderState(D3DRS_COLORWRITEENABLE, 0xF);
                     s_dev->SetRenderState(D3DRS_STENCILENABLE, TRUE);
                     s_dev->SetRenderState(D3DRS_STENCILWRITEMASK, 0xFE);
@@ -2158,7 +2305,7 @@ static int sink_run(void *user, const HdsGxRenderIn *in, int resumed)
             else
                 s_dev->SetRenderState(D3DRS_ALPHABLENDENABLE, b->blend && !s_exact ? TRUE : FALSE);
             s_dev->SetRenderState(D3DRS_ZWRITEENABLE, b->zwrite ? TRUE : FALSE);
-            s_dev->SetRenderState(D3DRS_ZFUNC, b->zequal ? D3DCMP_LESSEQUAL : D3DCMP_LESS);
+            s_dev->SetRenderState(D3DRS_ZFUNC, zfunc_of(b, eqNow));
             if (b->clearStencil) s_dev->Clear(0, NULL, D3DCLEAR_STENCIL, 0, 1.0f, 0);
             if (b->shadow == 1)
             {
@@ -2290,7 +2437,7 @@ static int sink_run(void *user, const HdsGxRenderIn *in, int resumed)
                     // fog flag for the packing pass's fog. Blending reads a copy of this layer, made before each group.
                     float pa[4] = { 1, 0, (disp & 4) ? (float)in->regs.alphaRef : -1.0f, 0 };
                     float cs[4] = { 0, 0, 0, 0 };
-                    int snapBound = 0, bg = 0, aaOneCopy = reordered && s_exAaLevel;
+                    int snapBound = 0, bg = 0, quiet = 0, aaOneCopy = reordered && s_exAaLevel;
                     u64 ta = tb_now();
                     s_dev->SetRenderTarget(1, s_auxRt);
                     int his = s_exHis && s_psAaMask;
@@ -2353,6 +2500,7 @@ static int sink_run(void *user, const HdsGxRenderIn *in, int resumed)
                     s_aaFrame++;
                     memset(s_aaFence[s_aaFrame & 3], 0, sizeof(s_aaFence[0]));
                     AA_FENCE(0);
+                    eqDirty = 1;
                     for (i = 0; i < nb; i++)
                     {
                         const Batch *b = &s_batch[i];
@@ -2367,28 +2515,8 @@ static int sink_run(void *user, const HdsGxRenderIn *in, int resumed)
                             {
                                 gp.x = gr.x1; gp.y = gr.y1;
                                 if (!bg) AA_FENCE(1);
-                                if (!bg && s_exAaQuiet && s_psAaMask)
-                                {
-                                    // aa_quiet_draw: see s_exAaFence
-                                    static const float q[3][4] = { { -0.25f, -0.25f, 0, 1 }, { 31.75f, -0.25f, 0, 1 }, { -0.25f, 31.75f, 0, 1 } };
-                                    s_dev->SetRenderState(D3DRS_ZENABLE, FALSE);
-                                    s_dev->SetRenderState(D3DRS_STENCILENABLE, FALSE);
-                                    s_dev->SetRenderState(D3DRS_HISTENCILENABLE, FALSE);
-                                    s_dev->SetRenderState(D3DRS_COLORWRITEENABLE, 0);
-                                    s_dev->SetRenderState(D3DRS_COLORWRITEENABLE1, 0);
-                                    s_dev->SetVertexDeclaration(s_declMain);
-                                    s_dev->SetVertexShader(s_vsMain);
-                                    s_dev->SetPixelShader(s_psAaMask);
-                                    s_dev->DrawPrimitiveUP(D3DPT_TRIANGLELIST, 1, q, sizeof(q[0]));
-                                    s_dev->SetRenderState(D3DRS_ZENABLE, TRUE);
-                                    s_dev->SetRenderState(D3DRS_STENCILENABLE, TRUE);
-                                    if (his) s_dev->SetRenderState(D3DRS_HISTENCILENABLE, TRUE);
-                                    s_dev->SetRenderState(D3DRS_COLORWRITEENABLE, 0xF);
-                                    s_dev->SetVertexDeclaration(s_declPoly);
-                                    s_dev->SetStreamSource(0, s_vb[set], 0, sizeof(PolyVtx));
-                                    s_dev->SetVertexShader(s_vsExact);
-                                    s_dev->SetPixelShader(s_psExact);
-                                }
+                                if (!quiet) aa_quiet_draw(set, his);
+                                quiet = 1;
                                 resolve_tex(D3DRESOLVE_RENDERTARGET0, &gr, s_dstTex, &gp, 0, 0, NULL, 0.0f, 0, NULL);
                                 if (!bg) AA_FENCE(2);
                                 s_exGroupPx += (u64)((gr.x2 - gr.x1) * (gr.y2 - gr.y1));
@@ -2397,6 +2525,21 @@ static int sink_run(void *user, const HdsGxRenderIn *in, int resumed)
                             bg = b->group;
                             s_exGroups++;
                         }
+                        {
+                            int e = 0;
+                            if (psEq && b->zequal && s_eqTex && s_eqOn)
+                            {
+                                if (eqDirty && !quiet)
+                                {
+                                    aa_quiet_draw(set, his);
+                                    quiet = 1;
+                                }
+                                e = eq_prepare(b, &eqDirty);
+                            }
+                            s_dev->SetPixelShader(e ? psEq : psNorm);
+                            eqNow = e;
+                            if (b->zwrite || b->split) eqDirty = 1;
+                        }
                         s_dev->SetTexture(0, b->tex ? b->tex : s_white);
                         {
                             float ct[4] = { b->atlas ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f };
@@ -2404,7 +2547,7 @@ static int sink_run(void *user, const HdsGxRenderIn *in, int resumed)
                         }
                         cs[0] = 0.0f;
                         s_dev->SetPixelShaderConstantF(3, cs, 1);
-                        s_dev->SetRenderState(D3DRS_ZFUNC, b->zequal ? D3DCMP_LESSEQUAL : D3DCMP_LESS);
+                        s_dev->SetRenderState(D3DRS_ZFUNC, zfunc_of(b, eqNow));
                         pa[1] = 0.0f;
                         if (b->tid < 0 || b->split)
                         {
@@ -2439,11 +2582,13 @@ static int sink_run(void *user, const HdsGxRenderIn *in, int resumed)
                             s_dev->SetTexture(5, s_snapTex[snapBound]);
                         }
                         s_dev->SetPixelShaderConstantF(3, cs, 1);
+                        if (eqNow) eq_const(0);
                         s_dev->SetRenderState(D3DRS_ZFUNC, D3DCMP_ALWAYS);
                         s_dev->DrawPrimitive(D3DPT_TRIANGLELIST, (UINT)b->first, (UINT)b->count / 3);
                         cs[0] = 2.0f;   // failed it: tested against this layer
+                        if (eqNow) eq_const(1);
                         s_dev->SetPixelShaderConstantF(3, cs, 1);
-                        s_dev->SetRenderState(D3DRS_ZFUNC, b->zequal ? D3DCMP_LESSEQUAL : D3DCMP_LESS);
+                        s_dev->SetRenderState(D3DRS_ZFUNC, zfunc_of(b, eqNow));
                         s_dev->DrawPrimitive(D3DPT_TRIANGLELIST, (UINT)b->first, (UINT)b->count / 3);
                         s_draws += 2;
                     }
@@ -2669,6 +2814,20 @@ void xb_gpu3d_set_pixels(int on)
 
 void xb_gpu3d_set_hires(int scale) { if (!s_ready) s_hires = scale == 2 ? 2 : 1; }
 
+static int init_failed(void)
+{
+    HDS_ERROR("[gpu3d] a shader could not be made: software rendering");
+    xb_gpu3d_shutdown();
+    return -1;
+}
+
+int xb_gpu3d_mode(void)
+{
+    if (s_ready <= 0) return XB_GPU3D_OFF;
+    if (s_exact) return s_auxOk ? XB_GPU3D_EXACT : XB_GPU3D_REDUCED;
+    return s_hires > 1 ? XB_GPU3D_2X : XB_GPU3D_REDUCED;
+}
+
 int xb_gpu3d_init(IDirect3DDevice9 *dev)
 {
     u8 *code;
@@ -2676,19 +2835,29 @@ int xb_gpu3d_init(IDirect3DDevice9 *dev)
     D3DLOCKED_RECT lr;
     s_dev = dev;
     for (i = 0; i <= 1024; i++) s_fsmall[i] = fbits(i);
-    if ((code = compile("vs_poly", "vs_3_0")) == NULL) return -1;
+    if ((code = compile("vs_poly", "vs_3_0")) == NULL) return init_failed();
     dev->CreateVertexShader((const DWORD *)code, &s_vsPoly);
     free(code);
-    if ((code = compile("ps_poly", "ps_3_0")) == NULL) return -1;
+    if ((code = compile("ps_poly", "ps_3_0")) == NULL) return init_failed();
     dev->CreatePixelShader((const DWORD *)code, &s_psPoly);
     free(code);
-    if ((code = compile("ps_poly_w", "ps_3_0")) == NULL) return -1;
+    if ((code = compile("ps_poly_w", "ps_3_0")) == NULL) return init_failed();
     dev->CreatePixelShader((const DWORD *)code, &s_psPolyW);
     free(code);
-    if ((code = compile("vs_main", "vs_3_0")) == NULL) return -1;
+    if ((code = compile("ps_poly_eq", "ps_3_0")) != NULL)
+    {
+        dev->CreatePixelShader((const DWORD *)code, &s_psPolyEq);
+        free(code);
+    }
+    if ((code = compile("ps_poly_w_eq", "ps_3_0")) != NULL)
+    {
+        dev->CreatePixelShader((const DWORD *)code, &s_psPolyWEq);
+        free(code);
+    }
+    if ((code = compile("vs_main", "vs_3_0")) == NULL) return init_failed();
     dev->CreateVertexShader((const DWORD *)code, &s_vsMain);
     free(code);
-    if ((code = compile("ps_pack", "ps_3_0")) == NULL) return -1;
+    if ((code = compile("ps_pack", "ps_3_0")) == NULL) return init_failed();
     dev->CreatePixelShader((const DWORD *)code, &s_psPack);
     free(code);
     if (s_exact || xb_gpu2d_hires() < 2) s_hires = 1;   // 2x: approximate mode with the 2D path's 512 x 384 targets
@@ -2703,6 +2872,7 @@ int xb_gpu3d_init(IDirect3DDevice9 *dev)
     }
     dev->CreateVertexDeclaration(s_elemPoly, &s_declPoly);
     dev->CreateVertexDeclaration(s_elemMain, &s_declMain);
+    s_eqTex = make_texture(256 * s_hires, 256 * s_hires, D3DFMT_D24S8);
     s_color = make_texture(256 * s_hires, 256 * s_hires, D3DFMT_A8R8G8B8);
     for (i = 0; i < 2; i++)
     {
@@ -2753,8 +2923,22 @@ void xb_gpu3d_shutdown(void)
     rec_wait();
     if (s_recLocked) s_rec[s_set]->UnlockRect(0);
     s_recLocked = s_pending = 0;
-    if (s_dev) s_dev->BlockUntilIdle();
     xb_gpu2d_set_gpu3d_layer(NULL);
+    if (s_dev)
+    {
+        // nothing of ours stays bound (the menus go on after a change of resolution)
+        s_dev->SetRenderTarget(1, NULL);
+        s_dev->SetRenderTarget(2, NULL);
+        s_dev->SetStreamSource(0, NULL, 0, 0);
+        s_dev->SetVertexShader(NULL);
+        s_dev->SetPixelShader(NULL);
+        xb_gpu2d_unbind();
+        s_dev->BlockUntilIdle();
+    }
+    memset(s_memo, 0, sizeof(s_memo));   // (it points into the texture cache)
+    s_pixSet = -1;
+    s_checkPending = 0;
+    s_set = 0;
     for (i = 0; i < TEX_SLOTS; i++)
         if (s_tex[i].used && s_tex[i].t && s_tex[i].page < 0) s_tex[i].t->Release();
     memset(s_tex, 0, sizeof(s_tex));
@@ -2809,6 +2993,12 @@ void xb_gpu3d_shutdown(void)
     if (s_psExact) s_psExact->Release();
     if (s_psPackX) s_psPackX->Release();
     if (s_psAaMask) s_psAaMask->Release();
+    if (s_psExactEq) s_psExactEq->Release();
+    if (s_psPolyEq) s_psPolyEq->Release();
+    if (s_psPolyWEq) s_psPolyWEq->Release();
+    if (s_eqTex) s_eqTex->Release();
+    s_psExactEq = s_psPolyEq = s_psPolyWEq = NULL;
+    s_eqTex = NULL;
     s_psAaMask = NULL;
     if (s_auxRt) s_auxRt->Release();
     if (s_aux2Rt) s_aux2Rt->Release();
@@ -2849,8 +3039,8 @@ void xb_gpu3d_log(void)
     if (s_taken)
     {
         double k = 1000.0 / 49875000.0 / (double)s_taken;
-        HDS_INFO("[gpu3d] CPU ms a frame: fence wait + toon %.3f, order %.3f, vertices / textures %.3f, draws + packing %.3f",
-                 s_tPrep * k, s_tOrder * k, s_tVerts * k, s_tDraw * k);
+        HDS_INFO("[gpu3d] CPU ms a frame: fence wait + toon %.3f, order %.3f, vertices / textures %.3f (levels %.3f, textures %.3f), draws + packing %.3f",
+                 s_tPrep * k, s_tOrder * k, s_tVerts * k, s_tLevels * k, s_tTex * k, s_tDraw * k);
         if (s_exact)
             HDS_INFO("[gpu3d] exact mode CPU ms a frame: records %.3f (this thread) + wait %.3f, helpers %.3f / %.3f, AA layer pass %.3f",
                      s_tRec0 * k, s_tRecWait * k, s_tRecHelp[0] * k, s_tRecHelp[1] * k, s_tAa * k);
@@ -2861,6 +3051,7 @@ void xb_gpu3d_log(void)
                  s_pixGiven ? (double)s_tPixJoin * 1000.0 / 49875000.0 / (double)s_pixGiven : 0.0,
                  s_pixGiven ? (double)s_tPix * 1000.0 / 49875000.0 / (double)s_pixGiven : 0.0, s_pixRefused);
     s_pixGiven = s_pixRefused = s_tPix = s_tPixQueue = s_tPixJoin = 0;
+    s_tLevels = s_tTex = 0;
     s_tPrep = s_tOrder = s_tVerts = s_tDraw = 0;
     s_tRec0 = s_tRecWait = s_tRecHelp[0] = s_tRecHelp[1] = s_tAa = 0;
     if (s_exact)
@@ -2876,6 +3067,9 @@ void xb_gpu3d_log(void)
     if (s_exact)
         HDS_INFO("[gpu3d] exact mode: top depth copies for the anti-aliasing pass: at most %u needed a frame, %llu frames over %d (software)",
                  s_exSnapMax, s_exSnapOver, SNAP_MAX);
+    HDS_INFO("[gpu3d] depth test equal: %.1f batches a frame, %.1f copies of the depth buffer", (double)s_eqBatches / (double)s_frames,
+             (double)s_eqCopies / (double)s_frames);
+    s_eqBatches = s_eqCopies = 0;
     s_exSnapMax = 0;
     s_exSnapOver = 0;
     if (s_exact)

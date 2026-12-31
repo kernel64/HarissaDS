@@ -260,6 +260,8 @@ static void irq_check(HdsDs *ds)
 static HDS_INLINE int dma7_active(HdsDs *ds)
 {
     int n;
+    // (asked for each word a game writes to a command port, 8-10 thousand a frame in Castlevania PoR: one test)
+    if (!(ds->io9.dma[0].active | ds->io9.dma[1].active | ds->io9.dma[2].active | ds->io9.dma[3].active)) return 0;
     for (n = 0; n < 4; n++)
     {
         const HdsDma *d = &ds->io9.dma[n];
@@ -1618,6 +1620,16 @@ void hds_gpu3d_vramcnt(HdsDs *ds, int bank, u8 value)
     }
 }
 
+// The frame starting now is not drawn: an early render of it is given up.
+void hds_gpu3d_skip(HdsDs *ds)
+{
+    Gpu3d *g = G(ds);
+    if (!g || !g->spec) return;
+    g->spec = 0;
+    if (g->worker) g->worker->mt.abort = 1;
+    render_join(g);
+}
+
 void hds_gpu3d_capture_set(HdsDs *ds)
 {
     Gpu3d *g = G(ds);
@@ -1885,7 +1897,7 @@ int hds_gpu3d_fifo_word_instant(HdsDs *ds, u32 off, u32 v)
     else
     {
         int cmd = 0x10 + (int)((off - 0x440) >> 2);
-        if (off >= 0x600 || hds_gx_cmd_params_fast(cmd) < 0) return 0;
+        if (off >= 0x600) return 0;
         if (!entry_instant(ds, g, w, cmd, v)) return 0;
     }
     // after_io, for an engine that is never busy (its ARM7 DMA part: none was running above, and nothing here

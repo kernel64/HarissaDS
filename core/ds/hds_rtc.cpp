@@ -2,7 +2,8 @@
 // 4000138h). GBATEK "DS Real-Time Clock (RTC)". Bits go LSB first; the
 // command byte's fixed code tells its bit order. The time starts at the
 // configured date (deterministic, 2000-01-01 00:00:00 by default) and
-// advances with emulated time.
+// advances with emulated time; a player may keep it at the host's time
+// (hds_rtc_sync, after a proposal by CAscalhowhyn, issue #21).
 #include "hds_ds.h"
 
 #include <string.h>
@@ -53,6 +54,46 @@ static void now_bcd(HdsDs *ds, u8 *buf)
     }
     buf[5] = bcd((sod / 60) % 60);
     buf[6] = bcd(sod % 60);
+}
+
+// Seconds since 2000-01-01 00:00:00 (dates of 2000-2099), and back.
+static s64 date_to_secs(const u32 *t)
+{
+    s64 days = 0;
+    u32 i;
+    for (i = 2000; i < t[0]; i++) days += (i % 4) ? 365 : 366;
+    for (i = 1; i < t[1]; i++) days += days_in_month(t[0], i);
+    days += (s64)t[2] - 1;
+    return days * 86400 + (s64)t[3] * 3600 + (s64)t[4] * 60 + t[5];
+}
+
+static void secs_to_date(s64 secs, u32 *t)
+{
+    u32 days = (u32)(secs / 86400), sod = (u32)(secs % 86400);
+    t[0] = 2000;
+    while (days >= ((t[0] % 4) ? 365u : 366u)) { days -= (t[0] % 4) ? 365u : 366u; t[0]++; }
+    t[1] = 1;
+    while (days >= (u32)days_in_month(t[0], t[1])) { days -= (u32)days_in_month(t[0], t[1]); t[1]++; }
+    t[2] = days + 1;
+    t[3] = sod / 3600;
+    t[4] = (sod / 60) % 60;
+    t[5] = sod % 60;
+}
+
+void hds_rtc_now(HdsDs *ds, u32 *ymdhms)
+{
+    secs_to_date(date_to_secs(ds->rtcBase) + hds_bus_time(ds, 1) / RTC_BUS_HZ, ymdhms);
+}
+
+int hds_rtc_sync(HdsDs *ds, const u32 *ymdhms, int aheadOk)
+{
+    s64 run = hds_bus_time(ds, 1) / RTC_BUS_HZ, want, diff;
+    if (ymdhms[0] < 2000 || ymdhms[0] > 2099 || ymdhms[1] < 1 || ymdhms[1] > 12 || ymdhms[2] < 1 || ymdhms[2] > 31) return 0;
+    want = date_to_secs(ymdhms) - run;   // the power-on date is saved in states: a state goes on from its own time elsewhere
+    diff = want - date_to_secs(ds->rtcBase);
+    if (want < 0 || (diff >= -1 && diff <= 1) || (diff < 0 && aheadOk)) return 0;
+    secs_to_date(want, ds->rtcBase);
+    return 1;
 }
 
 void hds_rtc_reset(HdsDs *ds)

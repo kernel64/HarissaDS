@@ -76,6 +76,7 @@ struct HdsG2dLine
     u8 palSlot;             // the standard palette this line read: 0 the frame's last, n > 0 snapshot n - 1 (HdsG2dEngine.palSnap)
     u8 extSlot;             // the same for the BG extended palettes (HdsG2dEngine.extSnap)
     u8 objPalSlot;          // the same for the OBJ palette, as the OBJs drawn during this line (the next line's) read it (.objPalSnap)
+    u8 oamSlot;             // the same for OAM (.oamSnap)
     const u32 *line3d;      // engine A: the 3D line the render read (NULL: none / 3D off)
 };
 
@@ -101,6 +102,7 @@ struct HdsG2dEngine
     const u8 *extAvail;         // per snapshot: bit n, slot n was allocated (else its 8 KB are not valid)
     int extSnaps;
     const u8 *oam;              // the engine's OAM (1 KB)
+    const u8 *oamSnap;          // earlier states of it this frame, 1 KB each (lines' oamSlot)
 };
 
 struct HdsG2dFrame
@@ -173,6 +175,7 @@ static HDS_INLINE u32 hds_g2d_i(s32 v)
 #define HDS_G2D_EXT_SNAPS 4                // a frame with more goes to software
 #define HDS_G2D_T_OBJPALSNAP (392 * 1024)  // OBJ palette snapshots, 128 texels each: engine A at +0, B at +2048
 #define HDS_G2D_OBJPAL_SNAPS 16            // a frame with more goes to software
+#define HDS_G2D_OAM_SNAPS 8      // OAM copies a frame (games that update their OBJs while the picture is displayed)
 // (396 * 1024 on: unused; the 3D lines have their own texture, hds_g2d_upload_3d)
 
 // Line table: a float texture 64 x 256 texels of 4 floats (engine A in

@@ -74,6 +74,8 @@ struct Gpu2dEngine
     u8 palSnap[HDS_G2D_PAL_SNAPS][0x400];
     int objPalSnaps, objPalSnapLines;   // the same for the OBJ palette
     u8 objPalSnap[HDS_G2D_OBJPAL_SNAPS][0x200];
+    int oamSnaps, oamSnapLines;     // the same for OAM
+    u8 oamSnap[HDS_G2D_OAM_SNAPS][0x400];
     u8 replayPal[0x400];            // the palettes of the recorded line being rendered, when one is a snapshot
     int extSnaps, extSnapLines;     // the same for the BG extended palettes (a VRAMCNT write re-allocates their bank)
     u8 extAvail[HDS_G2D_EXT_SNAPS]; // per snapshot: bit n, slot n allocated
@@ -94,6 +96,7 @@ struct HdsGpu2d
     u16 fifoLine[256];              // the FIFO pixels of the current line
     int fifoLineValid;
     int captureOn;                  // capture running in this frame (enabled at line 0)
+    int skip;                       // lines 0-191 of a frame that is not drawn (hds_ds_set_skip_draw)
     struct Gpu2dWorker *worker;     // engine B's worker thread (kept across resets; NULL: none yet)
     int workerFailed;               // no worker could be created: engine B synchronous
     HdsG2dStats g2dStats;           // GPU path counts (hds_gpu2d_stats)

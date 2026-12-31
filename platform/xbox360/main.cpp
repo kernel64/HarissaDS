@@ -8,7 +8,7 @@
 // menu's "Lid" closing / opening the DS; BACK opens the menu (save / load states with
 // previews, layout, statistics, timing, cheats, auto state, controls, reset, games
 // list, quit; Y in the games list shows the controls). BACK + START quits at once.
-// The menu's choices are kept in game:\harissads_settings.ini (settings=0 in
+// The menu's choices are kept in game:\system\harissads_settings.ini (settings=0 in
 // harissads.ini: not read nor written; never in runs with frames= or trace=). Auto
 // state (default on): a state in slot 0 when leaving a game, offered at its next start. The BIOS and firmware dumps come from game:\bios\
 // (bios9.bin, bios7.bin, firmware.bin); without the two BIOS dumps the built-in BIOS runs the games
@@ -26,7 +26,7 @@
 // speed: the sound stretched with its pitch kept, default; 0: played slower), vsync=1|0|2 (pictures
 // change between two TV refreshes while the game holds full speed, default; 0 never: torn pictures
 // when the screen scrolls; 2 always, even when that slows the game; perf=1 counts them in "[swap]" lines), jit=1|0 (recompiler, default on),
-// trace=1 (per-frame hashes to game:\harissads_trace.txt), gxthread=1|0 (3D on its own
+// trace=1 (per-frame hashes to game:\logs\harissads_trace.txt), gxthread=1|0 (3D on its own
 // hardware thread, default on), gxcpu=N (that thread, default 2), gxthreads=1-3 (rasterizer
 // threads, default 3, same results; helpers on gxcpub=, default 5, gxcpuc=, default 3), gx2dthread=1|0 (2D engine B
 // on its own hardware thread, default on), gx2dthreada=1|0 (engine A's software lines there too, default on),
@@ -54,19 +54,20 @@
 // passes' layers of the first N differing frames as gpu2d_f*.rgba files next to the log),
 // gpu2dfullupload=1 (diagnostic: no GPU upload cache), gpu3d=1|0 (the 3D layer on the GPU, default 1
 // since 2026-12-04: its exact mode, results unchanged; 0 software 3D). Shader microcode cache:
-// game:\harissads_shaders.bin (cache:\ when game:\ is read-only).
-// Saves: game:\saves\<GAMECODE>.sav (+ .chip for an auto-detected chip); per-game
+// game:\system\harissads_shaders.bin (cache:\ when game:\ is read-only).
+// Saves, states and screenshots: one folder per game, "<Game Name> (<GAMECODE>)", and the files of versions up to 0.2.0
+// moved there (xb_files.h). Saves: <GAMECODE>.sav (+ .chip for an auto-detected chip, .jnl while it is written); per-game
 // overrides in game:\saves\profiles.txt ("GAMECODE save=TYPE SIZE").
 //
 // Controls (core/common/hds_padmap.h; the menu's Controls screen, Y in the games list): every DS key and
 // player action on one or two pad controls or BACK chords, turbo, the stylus stick and speed, four tap points;
-// every game's profile game:\harissads_controls.ini, a game's own game:\config\<GAMECODE>.ini (profile=game,
+// every game's profile game:\system\harissads_controls.ini, a game's own game:\config\<GAMECODE>.ini (profile=game,
 // gbaslot=rumble: the Rumble Pak in the GBA slot drives the pad's motors; ini gbaslot= in scripted runs).
 // Default chords with BACK: RB / LB quick save / load, RT swap screens, LT layout, Y screenshot
-// (game:\screenshots\), X rewind (held), A pause, B frame advance, D-pad down slow motion, D-pad up lid, START quit.
+// (game:\screenshots\<game>\), X rewind (held), A pause, B frame advance, D-pad down slow motion, D-pad up lid, START quit.
 // Screen (xb_screen.h, Settings): filter (sharp, smooth, sharp-bilinear, xBR) and, over it, an effect (scanlines, LCD
 // grid; settings file filter= / effect=, the old filter=4 / 5 read as sharp pixels with that effect), DS colours,
-// LCD ghosting (Auto: flickering pixels only, for Mario Kart DS; or Off / All pixels / Flickering pixels), gap, whole-number scale, swapped screens; "High-resolution 3D" (next start, ini gpu3dscale=2):
+// LCD ghosting (Auto: flickering pixels only, for Mario Kart DS; or Off / All pixels / Flickering pixels), gap, whole-number scale, swapped screens; "High-resolution 3D" (at once, ini gpu3dscale=2):
 // the approximate GPU 3D mode at 2x with engine A composited at 512 x 384. Rewind (Settings, off by default):
 // a state every rewindframes= (6) frames in rewindmb= (48) MB. Audio interpolation (Settings, ini audiointerp=
 // 0|1|2): speaker output only. Microphone (Settings): noise, or a clip game:\mic\<GAMECODE>.wav / game:\mic.wav
@@ -81,7 +82,9 @@
 #include <string.h>
 
 #include "../../core/cheat/hds_ards.h"
+#include "../../core/cart/hds_save_journal.h"
 #include "../../core/cheat/hds_cheatfile.h"
+#include "../../core/common/hds_frameskip.h"
 #include "../../core/common/hds_endian.h"
 #include "../../core/common/hds_hash.h"
 #include "../../core/common/hds_input_script.h"
@@ -116,6 +119,7 @@
 #include "xb_ui.h"
 #include "xb_lang.h"
 #include "xb_log.h"
+#include "xb_files.h"
 #include "xb_art.h"
 #include "xb_menu.h"
 #include "xb_update.h"
@@ -354,6 +358,7 @@ struct Game
     char title[96];
     char sub[96];
     char code[5];                 // game code ("" when not 4 letters / digits: homebrew)
+    char dir[HDS_GAMEDIR_SIZE];   // its folder in saves / states / screenshots (hds_gamedir.h)
     IDirect3DTexture9 *icon;
     IDirect3DTexture9 *cover;     // box art (xb_art), NULL until it came
     int coverW, coverH;
@@ -463,6 +468,7 @@ static void scan_games(void)
             for (k = 0; k < 4; k++)
                 if (!((rom[0x0C + k] >= 'A' && rom[0x0C + k] <= 'Z') || (rom[0x0C + k] >= '0' && rom[0x0C + k] <= '9'))) ok = 0;
             if (ok) memcpy(g->code, rom + 0x0C, 4);
+            hds_gamedir_name(rom, size, g->dir);
         }
         g->cartKb = rom[0x14] < 14 ? 128 << rom[0x14] : 0;
         g->unit = rom[0x12];
@@ -1002,10 +1008,15 @@ static int s_wireless;
 static HdsLink *s_link;
 static int s_linkPaused, s_linkShown;
 static int lan_refuse(void);   // (below, with the run loop)
+static int s_frameSkip;        // Settings: frames left out in a row at most when a game is slow (0 off; ini frameskip=)
+static int s_frameSkipTest;    // ini frameskiptest=N: one frame drawn in N + 1 whatever the speed (tests)
+static int s_sinceSkip = 1000; // frames since one was left out (vsync_begin)
 static int s_audioInterp;      // Settings: speaker output interpolation (hds_spu_set_interp), 0 off
 static const char *const s_interpName[3] = { TRN("Off (as the DS)"), TRN("Linear"), TRN("Cosine") };
-static int s_hires3d;          // Settings: 2x 3D (approximate GPU 3D mode at 512 x 384), from the next start
-static int s_hires3dOn;        // what this run uses (ini gpu3dscale= overrides the setting)
+static int s_hires3d;          // Settings: 2x 3D (approximate GPU 3D mode at 512 x 384); applied when the menu closes (hires_apply)
+static int s_hires3dOn;        // what the renderers use now (ini gpu3dscale= sets the setting at the start)
+static int s_hires3dTest;      // ini gpu3dswitch=N (checks): the other resolution every N DS frames
+static int s_hires3dFail;      // ini gpu3dswitchfail=K (checks): the Kth change counts as not possible
 static int s_micWav;           // Settings: microphone = 0 noise (blowing), 1 a WAV clip (mic_apply)
 static int s_micWavLoaded;     // the clip in use: 1 found and loaded
 
@@ -1212,7 +1223,7 @@ static void stick_to_touch(int rot, int dx, int dy, int *tx, int *ty)
 static int s_btnLabel;         // settings buttons=label: the controls' preset when no controls file exists (A = A)
 
 // ---- Controls (core/common/hds_padmap.h): every DS key and player action on any pad control or chord.
-// Profiles: game:\harissads_controls.ini for every game, game:\config\<GAMECODE>.ini for one game
+// Profiles: game:\system\harissads_controls.ini for every game, game:\config\<GAMECODE>.ini for one game
 // ("profile=game": its own map; "profile=all": the global one; gbaslot=rumble|none either way).
 // Not read nor written in unattended runs (frames= / trace=): the defaults then, ini gbaslot= for the pak.
 static HdsPadMap s_map;
@@ -1260,8 +1271,11 @@ static int s_controlsOn;       // = s_settingsOn (set at start-up): profiles rea
 // exists), so loading never creates a file
 static void controls_global_path(char *out, int size, int write)
 {
-    FILE *t = fopen("game:\\harissads_controls.ini", write ? "ab" : "rb");
-    _snprintf(out, size - 1, "%s", t ? "game:\\harissads_controls.ini" : "cache:\\harissads_controls.ini");
+    char path[XB_PATH];
+    FILE *t;
+    xb_files_system("harissads_controls.ini", path, sizeof(path));
+    t = fopen(path, write ? "ab" : "rb");
+    _snprintf(out, size - 1, "%s", t ? path : "cache:\\harissads_controls.ini");
     out[size - 1] = 0;
     if (t) fclose(t);
 }
@@ -1370,13 +1384,13 @@ static int s_stats;                            // ini stats=0|1|2: on-screen sta
 static int s_gpu3d, s_gpu3dCheck, s_gpu3dPixels;             // ini gpu3d= (the GPU 3D renderer initialised), gpu3dcheck=
 static IDirect3DTexture9 *s_shown[2];       // the textures last shown for each screen (menu background)
 static u64 prof_clock(void) { return __mftb(); }   // the timebase: 49.875 MHz
-static void save_flush(HdsDs *ds);   // game saves, below
-static FILE *s_trace;   // ini trace=1: per-frame hashes to game:\harissads_trace.txt
+static void save_flush(HdsDs *ds, int now);   // game saves, below
+static FILE *s_trace;   // ini trace=1: per-frame hashes to game:\logs\harissads_trace.txt
 static char s_toast[160];
 static DWORD s_toastAt;         // GetTickCount() when the toast was set (0: none)
 #define TOAST_MS 2500
 
-// ---- Settings kept between sessions: game:\harissads_settings.ini (cache:\ when game:\ is
+// ---- Settings kept between sessions: game:\system\harissads_settings.ini (cache:\ when game:\ is
 // read-only), written when a menu choice changes. Its values win over harissads.ini's for the
 // keys the menus change (layout, stats, timing, slot, autostate). Not read nor written in
 // unattended runs (frames= or trace= in harissads.ini), so test inis behave as written.
@@ -1389,6 +1403,7 @@ static int s_loadAtOn;
 static int s_rewindTestAt = -1, s_rewindTestLen;   // ini rewindtest=F,N: rewind held N frames from frame F (scripted check)
 static int s_uiTest = -1;      // ini uitest=N: the state slot path checked at frame N ("[uitest]" line)
 static int s_timingSet = -1;   // the timing the user chose last (-1: harissads.ini / its default)
+static int s_rtcSync = 1;      // Settings "DS clock" (rtc=): the DS clock follows the console's; 0: it starts at 2000-01-01
 static int s_autoState = 1;    // a state in slot 0 ("Auto") when leaving a game, offered at its next start
 static int s_lid;              // the lid closed (in-game menu "Close the lid"; the game may go to sleep)
 static int s_uiLang = -1;      // the player's interface language (xb_lang.h; -1: the console's), Settings "Language"
@@ -1402,8 +1417,11 @@ static const char *settings_path(void)
     static const char *path = 0;
     if (!path)
     {
-        FILE *t = fopen("game:\\harissads_settings.ini", "ab");
-        path = t ? "game:\\harissads_settings.ini" : "cache:\\harissads_settings.ini";
+        static char sys[XB_PATH];
+        FILE *t;
+        xb_files_system("harissads_settings.ini", sys, sizeof(sys));
+        t = fopen(sys, "ab");
+        path = t ? sys : "cache:\\harissads_settings.ini";
         if (t) fclose(t);
     }
     return path;
@@ -1424,7 +1442,7 @@ static void settings_save(void)
     fprintf(f, "language=%d\nnickname=%s\nbuttons=%s\nfilter=%d\neffect=%d\ncolours=%d\nghost=%d\ngap=%d\nintscale=%d\nswap=%d\nvolume=%d\nstartscreen=%d\nrewind=%d\naudiointerp=%d\nmicwav=%d\nhires3d=%d\n",
             s_lang, s_nick, s_btnLabel ? "label" : "position", s_screen.filter, s_screen.effect, s_colours, s_ghost, s_gap, s_intScale, s_swap, s_volume, s_startScreen,
             s_rewindOn, s_audioInterp, s_micWav, s_hires3d);
-    fprintf(f, "wireless=%d\n", s_wireless);
+    fprintf(f, "wireless=%d\nrtc=%d\nframeskip=%d\n", s_wireless, s_rtcSync, s_frameSkip);
     fclose(f);
 }
 
@@ -1468,6 +1486,7 @@ static void settings_load(void)
     if (ini_str_in(buf, "swap", v, sizeof(v))) s_swap = strtol(v, 0, 0) != 0;
     if (ini_str_in(buf, "startscreen", v, sizeof(v))) s_startScreen = strtol(v, 0, 0) != 0;
     if (ini_str_in(buf, "rewind", v, sizeof(v))) s_rewindOn = strtol(v, 0, 0) != 0;
+    if (ini_str_in(buf, "rtc", v, sizeof(v))) s_rtcSync = strtol(v, 0, 0) != 0;
     if (ini_str_in(buf, "wireless", v, sizeof(v))) s_wireless = strtol(v, 0, 0) == 1;
     if (ini_str_in(buf, "micwav", v, sizeof(v))) s_micWav = strtol(v, 0, 0) != 0;
     if (ini_str_in(buf, "mic", v, sizeof(v)) && xb_mic_source_from_name(v) >= 0) s_micCfg.source = xb_mic_source_from_name(v);
@@ -1476,6 +1495,7 @@ static void settings_load(void)
     if (ini_str_in(buf, "mictalk", v, sizeof(v))) s_micCfg.talk = strtol(v, 0, 0) != 0;
     if (ini_str_in(buf, "micblow", v, sizeof(v))) s_micCfg.blow = strtol(v, 0, 0) != 0;
     if (ini_str_in(buf, "hires3d", v, sizeof(v))) s_hires3d = strtol(v, 0, 0) != 0;
+    if (ini_str_in(buf, "frameskip", v, sizeof(v))) { s_frameSkip = (int)strtol(v, 0, 0); if (s_frameSkip < 0 || s_frameSkip > HDS_FRAMESKIP_MAX) s_frameSkip = 0; }
     if (ini_str_in(buf, "audiointerp", v, sizeof(v))) { s_audioInterp = (int)strtol(v, 0, 0); if (s_audioInterp < 0 || s_audioInterp > 2) s_audioInterp = 0; }
     if (ini_str_in(buf, "volume", v, sizeof(v))) { s_volume = (int)strtol(v, 0, 0); s_volume = s_volume < 0 ? 0 : s_volume > 100 ? 100 : s_volume; }
     HDS_INFO("[settings] language %d, nickname \"%s\", buttons by %s, filter %s, effect %s, colours %d, ghost %d, gap %d, intscale %d, swap %d, volume %d",
@@ -1495,17 +1515,17 @@ static IDirect3DTexture9 *s_thumbTex;      // the preview shown in the menu
 static int s_thumbSlot = -1;               // the slot s_thumbTex shows (-1: none loaded)
 static char s_thumbDate[48];               // its state's date ("" when the slot is empty)
 
-static void state_path(const HdsDs *ds, int slot, char *out, int size)
+// (write: the game's folder is created)
+static void state_file(const HdsDs *ds, int slot, const char *ext, int write, char *out, int size)
 {
-    _snprintf(out, size - 1, "game:\\states\\%.4s_%d.hds", ds->cart.header.gameCode, slot);
-    out[size - 1] = 0;
+    char name[32];
+    _snprintf(name, sizeof(name) - 1, "%.4s_%d%s", ds->cart.header.gameCode, slot, ext);
+    name[sizeof(name) - 1] = 0;
+    xb_files_path(HDS_FILES_STATES, name, write, out, size);
 }
 
-static void thumb_path(const HdsDs *ds, int slot, char *out, int size)
-{
-    _snprintf(out, size - 1, "game:\\states\\%.4s_%d.thm", ds->cart.header.gameCode, slot);
-    out[size - 1] = 0;
-}
+static void state_path(const HdsDs *ds, int slot, char *out, int size) { state_file(ds, slot, ".hds", 0, out, size); }
+static void thumb_path(const HdsDs *ds, int slot, char *out, int size) { state_file(ds, slot, ".thm", 0, out, size); }
 
 static void slot_name(int slot, char *out, int size)
 {
@@ -1779,7 +1799,7 @@ static int thumb_grab(void)
 // The preview and date of `slot` into s_thumbTex / s_thumbDate (kept until the slot changes).
 static void thumb_show(const HdsDs *ds, int slot)
 {
-    char path[64];
+    char path[XB_PATH];
     u32 n = 0;
     u8 *t;
     WIN32_FILE_ATTRIBUTE_DATA fa;
@@ -1808,12 +1828,11 @@ static void save_state_slot(HdsDs *ds, int slot, int quiet)
 {
     u8 *buf = 0;
     u32 size = 0;
-    char path[64], msg[96], name[8];
+    char path[XB_PATH], msg[96], name[8];
     int err = hds_state_save(ds, &buf, &size);
     FILE *f;
-    state_path(ds, slot, path, sizeof(path));
+    state_file(ds, slot, ".hds", 1, path, sizeof(path));
     slot_name(slot, name, sizeof(name));
-    CreateDirectory("game:\\states", NULL);
     if (err || !(f = fopen(path, "wb")))
     {
         _snprintf(msg, sizeof(msg) - 1, TR("Save state failed: %s"), err ? TR(hds_state_error(err)) : TR("cannot write the file"));
@@ -1833,7 +1852,7 @@ static void save_state_slot(HdsDs *ds, int slot, int quiet)
         memcpy(head, "HDST", 4);
         hds_store_le32(head + 4, THUMB_W);
         hds_store_le32(head + 8, THUMB_H);
-        thumb_path(ds, slot, path, sizeof(path));
+        state_file(ds, slot, ".thm", 1, path, sizeof(path));
         if ((f = fopen(path, "wb")) != 0)
         {
             fwrite(head, 1, 12, f);
@@ -1905,19 +1924,19 @@ static void screenshot(const HdsDs *ds, int scripted)
     else ok = 0;
     if (ok)
     {
-        char path[96], msg[128];
+        char path[XB_PATH], name[48], msg[192];
         SYSTEMTIME st;
         GetLocalTime(&st);
-        CreateDirectory("game:\\screenshots", NULL);
         if (scripted)   // ini shotat=: named by the DS frame
-            _snprintf(path, sizeof(path) - 1, "game:\\screenshots\\%.4s_f%06u.png", ds->cart.header.gameCode, (unsigned)ds->frames);
+            _snprintf(name, sizeof(name) - 1, "%.4s_f%06u.png", ds->cart.header.gameCode, (unsigned)ds->frames);
         else
-            _snprintf(path, sizeof(path) - 1, "game:\\screenshots\\%.4s_%04d%02d%02d_%02d%02d%02d.png", ds->cart.header.gameCode,
+            _snprintf(name, sizeof(name) - 1, "%.4s_%04d%02d%02d_%02d%02d%02d.png", ds->cart.header.gameCode,
                       st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
-        path[sizeof(path) - 1] = 0;
+        name[sizeof(name) - 1] = 0;
+        xb_files_path(HDS_FILES_SHOTS, name, 1, path, sizeof(path));
         if (hds_png_write_rgb(path, rgb, w, h * 2) == 0)
         {
-            _snprintf(msg, sizeof(msg) - 1, TR("Screenshot: %s"), path + 6);
+            _snprintf(msg, sizeof(msg) - 1, TR("Screenshot: %s"), name);
             HDS_INFO("[shot] %s (%dx%d)", path, w, h * 2);
         }
         else _snprintf(msg, sizeof(msg) - 1, TR("Screenshot not written"));
@@ -1981,7 +2000,7 @@ static int state_loop_load(HdsDs *ds)
 // Loads `slot`'s state. Returns 0 when loaded.
 static int load_state_slot(HdsDs *ds, int slot)
 {
-    char path[64], msg[96], name[8];
+    char path[XB_PATH], msg[96], name[8];
     u32 size = 0;
     u8 *buf;
     int err;
@@ -2011,15 +2030,11 @@ static void load_state(HdsDs *ds) { load_state_slot(ds, s_slot); }
 // game:\cheats\<GAMECODE>.txt, or one with the ROM's file name (hds_cheat_file_rank); a folder named
 // "cheat" is read too. Each named cheat is turned on or off in the in-game menu; the ones turned off are
 // kept in game:\cheats\<GAMECODE>.cfg ("off=N,N,..."). Without that file every cheat is on (as before).
-#define MAX_CHEATS 256
-struct Cheat
-{
-    char name[HDS_CHEAT_NAME];
-    int first, count;   // code lines in s_cheatAll
-    int on;
-};
+// A RetroArch file has hundreds of cheats and says itself which are on (usually none); "on=N,N,..." is written
+// when fewer are on than off.
+#define MAX_CHEATS 4096
 static HdsArdsList *s_cheatAll;   // every code line of the file
-static Cheat s_cheat[MAX_CHEATS];
+static HdsCheat *s_cheat;         // MAX_CHEATS of them; .first counts in s_cheatAll
 static int s_nCheats;
 static char s_cheatFile[MAX_PATH];   // the file found for the game running, "" when there is none
 
@@ -2029,13 +2044,22 @@ static void cheats_build(void)
     if (!s_cheats || !s_cheatAll) return;
     memset(s_cheats, 0, sizeof(HdsArdsList));
     for (i = 0; i < s_nCheats; i++)
-        if (s_cheat[i].on)
-            for (k = 0; k < s_cheat[i].count && s_cheats->count < HDS_ARDS_MAX_CODES; k++)
-            {
-                s_cheats->code[s_cheats->count][0] = s_cheatAll->code[s_cheat[i].first + k][0];
-                s_cheats->code[s_cheats->count][1] = s_cheatAll->code[s_cheat[i].first + k][1];
-                s_cheats->count++;
-            }
+    {
+        if (!s_cheat[i].on) continue;
+        for (k = 0; k < s_cheat[i].count && s_cheats->count < HDS_ARDS_MAX_CODES; k++)
+        {
+            s_cheats->code[s_cheats->count][0] = s_cheatAll->code[s_cheat[i].first + k][0];
+            s_cheats->code[s_cheats->count][1] = s_cheatAll->code[s_cheat[i].first + k][1];
+            s_cheats->count++;
+        }
+        // a condition left open in one cheat must not hold for the next one
+        if (s_cheats->count < HDS_ARDS_MAX_CODES)
+        {
+            s_cheats->code[s_cheats->count][0] = 0xD2000000u;
+            s_cheats->code[s_cheats->count][1] = 0;
+            s_cheats->count++;
+        }
+    }
 }
 
 static void cheats_cfg_path(const HdsDs *ds, char *out, int size)
@@ -2048,12 +2072,14 @@ static void cheats_save_cfg(const HdsDs *ds)
 {
     char path[64];
     FILE *f;
-    int i, n = 0;
+    int i, n = 0, on = 0;
     cheats_cfg_path(ds, path, sizeof(path));
     if (!(f = fopen(path, "w"))) return;
-    fprintf(f, "off=");
+    for (i = 0; i < s_nCheats; i++) on += s_cheat[i].on;
+    on = on * 2 < s_nCheats;   // list the ones that are on
+    fprintf(f, on ? "on=" : "off=");
     for (i = 0; i < s_nCheats; i++)
-        if (!s_cheat[i].on) fprintf(f, "%s%d", n++ ? "," : "", i);
+        if (s_cheat[i].on == on) fprintf(f, "%s%d", n++ ? "," : "", i);
     fprintf(f, "\n");
     fclose(f);
 }
@@ -2088,54 +2114,60 @@ static void cheats_find(const char *gameCode, const char *romFile)
 
 static void cheats_load(const HdsDs *ds, const char *romPath)
 {
-    static HdsCheat found[MAX_CHEATS];
     const char *romFile = strrchr(romPath, '\\');
     char code[5], *text;
     int i;
     if (!s_cheats) s_cheats = (HdsArdsList *)calloc(1, sizeof(HdsArdsList));
     if (!s_cheatAll) s_cheatAll = (HdsArdsList *)calloc(1, sizeof(HdsArdsList));
+    if (!s_cheat) s_cheat = (HdsCheat *)calloc(MAX_CHEATS, sizeof(HdsCheat));
     s_nCheats = 0;
     s_cheatFile[0] = 0;
-    if (!s_cheats || !s_cheatAll) return;
+    if (!s_cheats || !s_cheatAll || !s_cheat) return;
     memset(s_cheats, 0, sizeof(HdsArdsList));
     memset(s_cheatAll, 0, sizeof(HdsArdsList));
     memcpy(code, ds->cart.header.gameCode, 4);
     code[4] = 0;
     cheats_find(code, romFile ? romFile + 1 : romPath);
     if (!s_cheatFile[0]) return;
-    text = load_text(s_cheatFile);
+    {
+        u32 n = 0;
+        u8 *raw = load_file(s_cheatFile, &n);
+        text = raw ? hds_cheat_text(raw, n) : 0;
+        free(raw);
+    }
     if (!text) return;
-    s_nCheats = hds_cheat_parse(text, s_cheatAll, found, MAX_CHEATS);
+    s_nCheats = hds_cheat_parse(text, s_cheatAll, s_cheat, MAX_CHEATS);
     free(text);
     for (i = 0; i < s_nCheats; i++)
     {
-        strcpy(s_cheat[i].name, found[i].name);
-        if (!found[i].name[0]) _snprintf(s_cheat[i].name, sizeof(s_cheat[0].name) - 1, TR("Codes %d"), i + 1);
+        if (!s_cheat[i].name[0]) _snprintf(s_cheat[i].name, sizeof(s_cheat[0].name) - 1, TR("Codes %d"), i + 1);
         s_cheat[i].name[sizeof(s_cheat[0].name) - 1] = 0;
-        s_cheat[i].first = found[i].first;
-        s_cheat[i].count = found[i].count;
-        s_cheat[i].on = 1;
     }
     {
-        char v[600], *cfg;
-        cheats_cfg_path(ds, v, sizeof(v));
-        cfg = load_text(v);
-        if (cfg && ini_str_in(cfg, "off", v, sizeof(v)))
+        char path[64], *cfg, *v;
+        int size, on = 0;
+        cheats_cfg_path(ds, path, sizeof(path));
+        cfg = load_text(path);
+        size = cfg ? (int)strlen(cfg) + 1 : 0;
+        v = cfg ? (char *)malloc((size_t)size) : 0;
+        if (v && (ini_str_in(cfg, "off", v, size) || (on = ini_str_in(cfg, "on", v, size)) != 0))
         {
             char *p = v;
+            for (i = 0; i < s_nCheats; i++) s_cheat[i].on = !on;
             while (*p)
             {
                 char *end;
                 long k = strtol(p, &end, 10);
                 if (end == p) { p++; continue; }
-                if (k >= 0 && k < s_nCheats) s_cheat[k].on = 0;
+                if (k >= 0 && k < s_nCheats) s_cheat[k].on = on;
                 p = end;
             }
         }
+        free(v);
         free(cfg);
     }
     cheats_build();
-    HDS_INFO("[cheats] %s: %d cheats, %d code lines, %d on", s_cheatFile, s_nCheats, s_cheatAll->count, s_cheats->count);
+    HDS_INFO("[cheats] %s: %d cheats, %d code lines, %d lines running (separators included)", s_cheatFile, s_nCheats, s_cheatAll->count, s_cheats->count);
     if (s_nCheats)
     {
         // said at the start, so a file in the wrong place or with another name is noticed
@@ -2465,7 +2497,8 @@ static void controls_menu(const char *code, int set, int cursorX, int cursorY)
 struct Stats
 {
     LARGE_INTEGER t0;
-    int frames;
+    int frames;      // drawn
+    int skipped;     // emulated, not drawn (frame skip)
     double emuMs;
     char badge[96], line[5][160];
 };
@@ -2487,6 +2520,13 @@ static void apply_timing(HdsDs *ds)
 }
 static const char *s_statsName[3] = { TRN("Off"), TRN("FPS"), TRN("Full") };
 
+// A frame that was not drawn (frame skip): in the speed, not in the FPS
+static void stats_skipped(double emuMs)
+{
+    s_st.skipped++;
+    s_st.emuMs += emuMs;
+}
+
 static void stats_frame(double emuMs, const Layout *l, int jit)
 {
     LARGE_INTEGER now, freq;
@@ -2501,14 +2541,15 @@ static void stats_frame(double emuMs, const Layout *l, int jit)
     {
         MEMORYSTATUS ms;
         XVIDEO_MODE vm;
-        double fps = s_st.frames / sec, emu = s_st.emuMs / s_st.frames;
+        int all = s_st.frames + s_st.skipped;
+        double fps = s_st.frames / sec, speed = all / sec * 100.0 / 59.8261, emu = s_st.emuMs / all;
         int i;
         ms.dwLength = sizeof(ms);
         GlobalMemoryStatus(&ms);
         ZeroMemory(&vm, sizeof(vm));
         XGetVideoMode(&vm);
-        _snprintf(s_st.badge, sizeof(s_st.badge) - 1, TR("%.0f FPS  %.0f %%"), fps, fps * 100.0 / 59.8261);
-        _snprintf(s_st.line[0], 159, TR("FPS  %.1f   speed %.0f %%"), fps, fps * 100.0 / 59.8261);
+        _snprintf(s_st.badge, sizeof(s_st.badge) - 1, TR("%.0f FPS  %.0f %%"), fps, speed);
+        _snprintf(s_st.line[0], 159, TR("FPS  %.1f   speed %.0f %%"), fps, speed);
         _snprintf(s_st.line[1], 159, TR("CPU  %.1f ms a frame  %.0f %%  %s"), emu, emu * 100.0 / (1000.0 / 59.8261), jit ? "JIT" : TR("interpreter"));
         _snprintf(s_st.line[2], 159, TR("RAM  %u / %u MB"), (unsigned)((ms.dwTotalPhys - ms.dwAvailPhys) >> 20), (unsigned)(ms.dwTotalPhys >> 20));
         _snprintf(s_st.line[3], 159, TR("Video  %ux%u%s %.0f Hz   DS %.0fx%.0f"), (unsigned)vm.dwDisplayWidth, (unsigned)vm.dwDisplayHeight,
@@ -2517,7 +2558,7 @@ static void stats_frame(double emuMs, const Layout *l, int jit)
         s_st.badge[sizeof(s_st.badge) - 1] = 0;
         for (i = 0; i < 5; i++) s_st.line[i][159] = 0;
         s_st.t0 = now;
-        s_st.frames = 0;
+        s_st.frames = s_st.skipped = 0;
         s_st.emuMs = 0;
     }
 }
@@ -2700,8 +2741,8 @@ enum
 {
     S_LANGUAGE = 1, S_PICTURE, S_SOUND, S_EMU, S_IFACE, S_CONSOLE, S_CONTROLS, S_BACK,
     S_LAYOUT, S_FILTER, S_EFFECT, S_COLOURS, S_GHOST, S_GAP, S_INTSCALE, S_HIRES, S_VOLUME, S_INTERP, S_MIC,
-    S_TIMING, S_AUTO, S_REWIND, S_STATS, S_START, S_COVERS, S_COVERS_ALL, S_UPDATES, S_LANG, S_NICK,
-    S_MIC_SRC, S_MIC_STATE, S_MIC_BTN, S_MIC_TALK, S_MIC_GAIN, S_MIC_GATE, S_MIC_BLOW, S_MIC_LEVEL, S_WIRELESS
+    S_TIMING, S_FSKIP, S_AUTO, S_REWIND, S_STATS, S_START, S_COVERS, S_COVERS_ALL, S_UPDATES, S_LANG, S_NICK,
+    S_MIC_SRC, S_MIC_STATE, S_MIC_BTN, S_MIC_TALK, S_MIC_GAIN, S_MIC_GATE, S_MIC_BLOW, S_MIC_LEVEL, S_WIRELESS, S_RTC
 };
 
 // The Microphone page captures (when a source is chosen) so its level meter moves, also from the games list;
@@ -2761,9 +2802,7 @@ static void settings_page(UiMenu *m, const HdsDs *ds, int page, int sel)
         v[sizeof(v) - 1] = 0;
         UiMenuAdd(m, S_GAP, TR("Gap between the screens"), UiChev(v));
         UiMenuAdd(m, S_INTSCALE, TR("Whole-number scale"), UiChev(s_intScale ? TR("On") : TR("Off (fit)")));
-        _snprintf(v, sizeof(v) - 1, "%s%s", s_hires3d ? TR("2x (approximate 3D)") : TR("Off (exact 3D)"), s_hires3d != s_hires3dOn ? TR(", next start") : "");
-        v[sizeof(v) - 1] = 0;
-        UiMenuAdd(m, S_HIRES, TR("High-resolution 3D"), UiChev(v));
+        UiMenuAdd(m, S_HIRES, TR("High-resolution 3D"), UiChev(s_hires3d ? TR("2x (approximate 3D)") : TR("Off (exact 3D)")));
         break;
     case ST_SOUND:
         _snprintf(v, sizeof(v) - 1, "%d %%", s_volume);
@@ -2809,6 +2848,10 @@ static void settings_page(UiMenu *m, const HdsDs *ds, int page, int sel)
     }
     case ST_EMU:
         UiMenuAdd(m, S_TIMING, TR("Timing"), UiChev(TR(s_timingName[s_timing])));
+        if (s_frameSkip) _snprintf(v, sizeof(v) - 1, TR("%d at most"), s_frameSkip);
+        else _snprintf(v, sizeof(v) - 1, "%s", TR("Off"));
+        v[sizeof(v) - 1] = 0;
+        UiMenuAdd(m, S_FSKIP, TR("Frame skip"), UiChev(v));
         UiMenuAdd(m, S_AUTO, TR("Auto state"), UiChev(s_autoState ? TR("On") : TR("Off")));
         UiMenuAdd(m, S_REWIND, TR("Rewind (BACK + X)"), UiChev(s_rewindOn ? TR("On") : TR("Off")));
         break;
@@ -2822,6 +2865,7 @@ static void settings_page(UiMenu *m, const HdsDs *ds, int page, int sel)
     default:
         UiMenuAdd(m, S_LANG, TR("DS language"), UiChev(TR(s_langName[s_lang + 1])));
         UiMenuAdd(m, S_NICK, TR("Player name"), UiOpens(s_nick[0] ? s_nick : TR("From the firmware")));
+        UiMenuAdd(m, S_RTC, TR("Date and time"), UiChev(s_rtcSync ? TR("The console's") : "2000-01-01"));
         UiMenuAdd(m, S_WIRELESS, TR("Wireless"), UiChev(s_wireless ? TR("Xbox consoles on my network") : TR("Off")));
         break;
     }
@@ -2842,7 +2886,7 @@ static int settings_change(HdsDs *ds, int id, int step, int a, int *boot)
     case S_GHOST: s_ghost = (s_ghost + 1 + 4 + step) % 4 - 1; break;
     case S_GAP: s_gap = (s_gap + 112 + step * 16) % 112; break;
     case S_INTSCALE: s_intScale ^= 1; break;
-    case S_HIRES: s_hires3d ^= 1; toast(TR("3D resolution: applies at the next start")); break;
+    case S_HIRES: s_hires3d ^= 1; break;   // (hires_apply when the menu closes)
     case S_STATS: s_stats = (s_stats + 3 + step) % 3; break;
     case S_TIMING:
         s_timing ^= 1;
@@ -2851,10 +2895,15 @@ static int settings_change(HdsDs *ds, int id, int step, int a, int *boot)
         break;
     case S_AUTO: s_autoState ^= 1; break;
     case S_REWIND: s_rewindOn ^= 1; break;
+    case S_FSKIP: s_frameSkip = (s_frameSkip + HDS_FRAMESKIP_MAX + 1 + step) % (HDS_FRAMESKIP_MAX + 1); break;
     case S_WIRELESS:
         s_wireless ^= 1;
         if (s_wireless) xb_lan_start();
         if (ds) toast(TR("Wireless: applies at the next start"));
+        break;
+    case S_RTC:
+        s_rtcSync ^= 1;
+        if (ds && !s_rtcSync) toast(TR("Date and time: applies at the next start"));
         break;
     case S_START: s_startScreen ^= 1; break;
     case S_VOLUME:
@@ -2893,6 +2942,74 @@ static int settings_change(HdsDs *ds, int id, int step, int a, int *boot)
 // The Settings screen (games list: Y; in-game menu "Settings"): a main page of pages, as HarissaDC's.
 // ds: the game running (NULL in the games list). show > 0: displayed that many frames without input,
 // then closed (uitest=).
+// The GPU 3D renderer started for a resolution (the 2D path is running). 0; 1: running, but not as asked (2x not
+// possible, or the exact mode without its extra targets: memory); -1: not running.
+static int gpu3d_start(int hires)
+{
+    int exact = !hires && ini_int("gpu3dexact", 1) != 0, mode;
+    int r = xb_gpu2d_change_hires(hires ? 2 : 1);
+    xb_gpu3d_set_exact(exact, ini_int("gpu3dzenc", 0));
+    xb_gpu3d_set_hires(hires ? 2 : 1);
+    if (r || xb_gpu3d_init(s_dev)) return -1;
+    mode = xb_gpu3d_mode();
+    return (hires && mode != XB_GPU3D_2X) || (exact && mode != XB_GPU3D_EXACT) ? 1 : 0;
+}
+
+// The game's 3D frames to the GPU renderer, or to the software one (on 0). Between two frames.
+static void gpu3d_attach(HdsDs *ds, int on)
+{
+    // (each call first ends what the renderer still does for the last frame)
+    hds_ds_set_gpu3d(ds, on ? xb_gpu3d_sink : 0, on ? ds : 0);
+    hds_ds_set_gpu3d_join(ds, on ? xb_gpu3d_join : 0);
+    hds_ds_set_gpu3d_check(ds, on && s_gpu3dCheck);
+    // gpu3dpixels=1: captures and other pixel consumers read the exact mode's GPU picture (not the software render)
+    hds_ds_set_gpu3d_pixels(ds, on && s_gpu3dPixels ? xb_gpu3d_pixels : 0);
+}
+
+// The renderers changed to the resolution of the setting, a game running (ds) or not. The emulation is not touched and
+// the picture on the screen stays until the next frame. Not possible (memory): back to the resolution of before, the
+// setting too, with a message. Returns 0 when it changed.
+static int hires_apply(HdsDs *ds)
+{
+    int want = s_hires3d, r;
+    DWORD t0 = GetTickCount();
+    MEMORYSTATUS m0, m1;
+    if (want == s_hires3dOn || xb_gpu_hung()) return 0;
+    if (!s_gpu3d)
+    {
+        s_hires3d = s_hires3dOn;   // (no GPU 3D in this run)
+        toast(TR("High-resolution 3D is not available"));
+        return -1;
+    }
+    m0.dwLength = m1.dwLength = sizeof(m0);
+    GlobalMemoryStatus(&m0);
+    if (ds) gpu3d_attach(ds, 0);
+    xb_gpu3d_log();
+    xb_gpu3d_shutdown();
+    r = gpu3d_start(want);
+    if (s_hires3dFail > 0 && --s_hires3dFail == 0) r = -1;
+    if (r)
+    {
+        HDS_WARN("[main] 3D resolution %s: not possible (%d), back to %s", want ? "2x" : "native", r, want ? "native" : "2x");
+        xb_gpu3d_shutdown();
+        s_hires3d = want = s_hires3dOn;
+        if (gpu3d_start(want) < 0)
+        {
+            // neither: the software renderer, always there
+            HDS_ERROR("[main] the GPU 3D renderer does not start again: software 3D");
+            s_gpu3d = 0;
+            s_hires3d = want = 0;
+        }
+        toast(TR("The 3D resolution could not be changed"));
+    }
+    s_hires3dOn = want;
+    if (ds && s_gpu3d) gpu3d_attach(ds, 1);
+    GlobalMemoryStatus(&m1);
+    HDS_INFO("[main] 3D resolution now %s (renderer mode %d), changed in %u ms, free memory %u -> %u KB", want ? "2x" : "native",
+             xb_gpu3d_mode(), (u32)(GetTickCount() - t0), (u32)(m0.dwAvailPhys >> 10), (u32)(m1.dwAvailPhys >> 10));
+    return r ? -1 : 0;
+}
+
 static void settings_menu(HdsDs *ds, int set, int show)
 {
     UiMenu m;
@@ -2986,6 +3103,14 @@ static void settings_menu(HdsDs *ds, int set, int show)
         menu_end();
     }
     if (page == ST_MIC) mic_page_leave(ds);
+    if (dirty && s_hires3d != s_hires3dOn)
+    {
+        // a moment (its shaders are compiled the first time: about 5 s)
+        menu_begin();
+        UiDialog(760.0f, 200.0f, 0, TR("Changing the 3D resolution"), "");
+        menu_end();
+        hires_apply(ds);
+    }
     s_menuSet = keepSet;
     if (dirty) settings_save();
 }
@@ -3160,7 +3285,7 @@ static void gpu2d_log(int frame)
 // At a game's start, when its automatic state exists: offer to go on from it (A) or to start (B).
 static void resume_prompt(HdsDs *ds)
 {
-    char path[64];
+    char path[XB_PATH];
     WIN32_FILE_ATTRIBUTE_DATA fa;
     state_path(ds, 0, path, sizeof(path));
     if (!GetFileAttributesEx(path, GetFileExInfoStandard, &fa)) return;
@@ -3372,7 +3497,8 @@ static void vsync_begin(int fast)
     }
     if (q >= target) s_vsyncHeld = 1;
     else if (q < target * 3 / 4) s_vsyncHeld = 0;
-    on = s_vsync == 2 || (s_vsync && s_vsyncHeld && !fast && refresh >= 59);   // (50 Hz: slower than the DS)
+    // (frames being left out: a wait for the screen would cost more of them)
+    on = s_vsync == 2 || (s_vsync && s_vsyncHeld && !fast && refresh >= 59 && s_sinceSkip >= 120);   // (50 Hz: slower than the DS)
     s_dev->SetRenderState(D3DRS_PRESENTINTERVAL, on ? D3DPRESENT_INTERVAL_ONE : D3DPRESENT_INTERVAL_IMMEDIATE);
 }
 
@@ -3388,7 +3514,10 @@ static int run_game_loop(HdsDs *ds, int direct)
     int paused = 0, slowmo = 0;  // pause / slow motion (actions)
     int rewinding = 0, sinceRewind = 0;   // rewind: frames shown going back; frames since the last state
     int set = 0, s, frame = 0;
-    LARGE_INTEGER freq, t0, t1;
+    HdsFrameSkip skip;
+    LARGE_INTEGER freq, t0, t1, skipT;
+    int skipOn = 0, skipped = 0, skipCount = 0;   // the clock below runs; this frame was not drawn; how many ([perf])
+    hds_frameskip_reset(&skip);
     double emuMs = 0, frameEmuMs = 0;
     QueryPerformanceFrequency(&freq);
     hds_prof_set_clock(prof_clock, 49875000);       // (here: the unit tests set their own)
@@ -3429,11 +3558,16 @@ static int run_game_loop(HdsDs *ds, int direct)
             HDS_INFO("[screentest] frame %d: filter %s, effect %s", frame, hds_screenfx_filter_name(s_screen.filter),
                      hds_screenfx_effect_name(s_screen.effect));
         }
+        if (s_hires3dTest > 0 && frame && frame % s_hires3dTest == 0)
+        {
+            s_hires3d ^= 1;
+            hires_apply(ds);
+        }
         if ((po.pressed & ACTBIT(HDS_ACT_MENU)) || frame == s_menuTest)
         {
             int r;
             s_menuTest = -1;   // (once: the frame count does not move while the menu is open)
-            save_flush(ds);
+            save_flush(ds, 1);
             UiInputInit(&s_input);
             r = game_menu(ds, set);
             UiInputInit(&s_input);
@@ -3592,8 +3726,33 @@ static int run_game_loop(HdsDs *ds, int direct)
         }
 
         lan_frame(ds);
+        if (s_rtcSync && !s_trace && !s_script.count)
+        {
+            // every frame: also after a pause, a reset, a loaded state. Traces and input scripts keep the fixed date.
+            SYSTEMTIME now;
+            u32 t[6];
+            GetLocalTime(&now);
+            t[0] = now.wYear; t[1] = now.wMonth; t[2] = now.wDay;
+            t[3] = now.wHour; t[4] = now.wMinute; t[5] = now.wSecond;
+            hds_rtc_sync(ds, t, fast);
+        }
         QueryPerformanceCounter(&t0);
+        if (s_frameSkipTest > 0) hds_ds_set_skip_draw(ds, frame % (s_frameSkipTest + 1) != 0);
+        else
+        {
+            // frame skip: only in normal play, and only while the game is behind real time
+            int on = s_frameSkip > 0 && !fast && !slowmo && !rewinding && !paused && !asleep && !s_gpu3dCheck && !s_gpu2dCheck, late = 0;
+            if (on && skipOn)
+                late = hds_frameskip_next(&skip, s_frameSkip, (double)(t0.QuadPart - skipT.QuadPart) * 1000.0 / (double)freq.QuadPart);
+            else hds_frameskip_reset(&skip);
+            skipT = t0;
+            skipOn = on;
+            hds_ds_set_skip_draw(ds, late);
+        }
         hds_ds_run_frame(ds);
+        skipped = hds_ds_draw_skipped(ds) && !hds_ds_sleeping(ds);
+        if (skipped) { skipCount++; s_sinceSkip = 0; }
+        else if (s_sinceSkip < 1000) s_sinceSkip++;
         if (s_cheats && s_cheats->count) hds_ards_run(ds, s_cheats);
         if (s_spuCheck)
         {
@@ -3615,7 +3774,7 @@ static int run_game_loop(HdsDs *ds, int direct)
 
         asleep = hds_ds_sleeping(ds);   // sleep mode (lid closed): no new picture, black screens
         // the GPU 2D path's screens (xb_gpu2d.h); the others from ds->screen
-        if (!asleep)
+        if (!asleep && !skipped)
         {
             IDirect3DTexture9 *gpu[2];
             xb_gpu2d_draw(gpu);
@@ -3648,7 +3807,10 @@ static int run_game_loop(HdsDs *ds, int direct)
             hds_ds_gpu3d_help_stats(ds, &st, &kept);
             if (kept) HDS_INFO("[gx] emulation thread: %u waits for the rasterizer, %u blocks drawn meanwhile", st, kept);
         }
-        if (s_gpu3dCheck) xb_gpu3d_check(ds, frame);
+        if (s_gpu3dCheck && !(s_hires3dTest && s_hires3dOn)) xb_gpu3d_check(ds, frame);   // (gpu3dswitch: the exact frames only)
+        if (skipped) stats_skipped(frameEmuMs);   // the last picture stays on the TV
+        else
+        {
         HDS_PROF_BEGIN(profDraw, HDS_PROF_HOST_PRESENT);
         make_layout(s_layout, &l);
         s_dev->Clear(0, NULL, D3DCLEAR_TARGET, 0xFF000000, 1.0f, 0);
@@ -3673,6 +3835,7 @@ static int run_game_loop(HdsDs *ds, int direct)
         s_dev->Present(NULL, NULL, NULL, NULL);
         vsync_end();
         HDS_PROF_END(profDraw);
+        }
 
         frame++;
         s_frameCount++;
@@ -3685,11 +3848,11 @@ static int run_game_loop(HdsDs *ds, int direct)
         {
             // nothing can be drawn any more, a message included: the save on the disk, and out
             HDS_ERROR("[main] the GPU stopped, frame %d: game saved, quitting (the console needs a cold boot)", frame);
-            save_flush(ds);
+            save_flush(ds, 1);
             return GAME_QUIT;
         }
         if (s_rewind && !rewinding && ++sinceRewind >= s_rewindEvery && rewind_push(ds)) sinceRewind = 0;
-        if (frame % 120 == 0) save_flush(ds);   // every 2 s while the game writes its save
+        if (frame % 120 == 0) save_flush(ds, 0);   // every 2 s while the game writes its save
         if (s_bigGuard)
         {
             // bigguard=1: the pattern around the physical blocks changed (logged once)
@@ -3720,6 +3883,8 @@ static int run_game_loop(HdsDs *ds, int direct)
                      (unsigned long long)ds->arm9.instructions, (unsigned long long)ds->arm7.instructions,
                      as.underruns, as.fillMs, as.ratioPermille / 1000, as.ratioPermille % 1000, xb_log_worst_ms());
             emuMs = 0;
+            if (skipCount) HDS_INFO("[skip] frame %d: %d of the last 60 frames not drawn", frame, skipCount);
+            skipCount = 0;
             if (s_link)
             {
                 char t[160];
@@ -3807,44 +3972,233 @@ static int run_game_loop(HdsDs *ds, int direct)
     }
 }
 
-// ---- Game saves: game:\saves\<GAMECODE>.sav (the chip's contents) and, for an
+// ---- Game saves, in the game's folder of game:\saves (xb_files.h): <GAMECODE>.sav (the chip's contents) and, for an
 // auto-detected chip, <GAMECODE>.chip ("<GAMECODE> save=TYPE SIZE", the profile
 // syntax). Overrides: game:\saves\profiles.txt (core/cart/hds_save_profile.h).
 
-static void save_paths(const HdsDs *ds, char *sav, char *chip, int size)
+static void save_file(const HdsDs *ds, const char *ext, int write, char *out, int size)
 {
-    _snprintf(sav, size - 1, "game:\\saves\\%.4s.sav", ds->cart.header.gameCode);
-    sav[size - 1] = 0;
-    _snprintf(chip, size - 1, "game:\\saves\\%.4s.chip", ds->cart.header.gameCode);
-    chip[size - 1] = 0;
+    char name[16];
+    _snprintf(name, sizeof(name) - 1, "%.4s%s", ds->cart.header.gameCode, ext);
+    name[sizeof(name) - 1] = 0;
+    xb_files_path(HDS_FILES_SAVES, name, write, out, size);
 }
 
-// The save file written under another name first (save_flush), then renamed: what a cut left.
-static void save_new_path(const char *sav, char *out, int size)
+static void save_paths(const HdsDs *ds, int write, char *sav, char *chip, int size)
 {
-    _snprintf(out, size - 1, "%s.new", sav);
-    out[size - 1] = 0;
+    save_file(ds, ".sav", write, sav, size);
+    save_file(ds, ".chip", write, chip, size);
 }
+
+// The copy written before the save file itself (core/cart/hds_save_journal.h). It exists only between the two writes.
+static void save_journal_path(const HdsDs *ds, int write, char *out, int size)
+{
+    save_file(ds, ".jnl", write, out, size);
+}
+
+// Overwrites `path` with n bytes then nt bytes; 1 when all of it was written.
+static int write_file(const char *path, const u8 *p, u32 n, const u8 *tail, u32 nt)
+{
+    FILE *f = fopen(path, "wb");
+    int ok;
+    if (!f) return 0;
+    ok = fwrite(p, 1, n, f) == n && (!nt || fwrite(tail, 1, nt, f) == nt);
+    if (fclose(f)) ok = 0;
+    return ok;
+}
+
+// 0.2.0 wrote <GAMECODE>.sav.new and renamed it. On a FAT32 drive (USB) the console's file system takes a name of at most
+// 12 characters with a 3-letter ending for a short 8.3 name and drops its middle part: the file became <GAMECODE>.new
+// (found by elliottjonestw, issue #20). The rename did not find it, the .sav was already deleted, and each new try added one
+// more file of the same name, since opening did not find the earlier one either (issue #19). So: never two dots in a
+// short name here.
+static int save_old_name(const HdsDs *ds, const char *file)
+{
+    char name[24];
+    int i;
+    for (i = 0; i < 2; i++)
+    {
+        _snprintf(name, sizeof(name) - 1, i ? "%.4s.new" : "%.4s.sav.new", ds->cart.header.gameCode);
+        name[sizeof(name) - 1] = 0;
+        if (!_stricmp(file, name)) return 1;
+    }
+    return 0;
+}
+
+// The save of a game that 0.2.0 left without a .sav: the newest of its leftover files. Files of one name can only be
+// reached one after the other (a name opens the first), so older ones are deleted on the way; the contents that differ
+// go to old\<GAMECODE>_N.sav in the game's folder first (at most 8, then nothing more is deleted). NULL: there is none.
+static u8 *save_recover_old(const HdsDs *ds, u32 *size)
+{
+    WIN32_FIND_DATA fd;
+    WIN32_FILE_ATTRIBUTE_DATA at;
+    FILETIME newest;
+    HANDLE h = FindFirstFile("game:\\saves\\*", &fd);
+    char path[MAX_PATH], keep[XB_PATH + 24], dir[XB_PATH];
+    u64 seen[8], hash;
+    u8 *data = 0;
+    u32 n = 0;
+    int left = 0, gone = 0, kept = 0, i;
+    DWORD shownAt = GetTickCount();
+    path[0] = 0;
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    do
+    {
+        if (!save_old_name(ds, fd.cFileName)) continue;
+        if (!left++ || CompareFileTime(&fd.ftLastWriteTime, &newest) >= 0)
+        {
+            newest = fd.ftLastWriteTime;
+            _snprintf(path, sizeof(path) - 1, "game:\\saves\\%s", fd.cFileName);
+            path[sizeof(path) - 1] = 0;
+        }
+    } while (FindNextFile(h, &fd));
+    FindClose(h);
+    if (!left) return 0;
+    for (;;)
+    {
+        n = 0;
+        free(data);
+        data = load_file(path, &n);
+        if (left == 1 || !GetFileAttributesExA(path, GetFileExInfoStandard, &at) || CompareFileTime(&at.ftLastWriteTime, &newest) >= 0) break;
+        hash = hds_fnv1a64(HDS_FNV_BASIS, data, data ? n : 0);
+        for (i = 0; i < kept && seen[i] != hash; i++) {}
+        if (i == kept && data && n)
+        {
+            if (kept == 8) break;
+            save_file(ds, ".sav", 1, dir, sizeof(dir));
+            strcpy(strrchr(dir, '\\') + 1, "");   // the folder, with its last backslash
+            _snprintf(keep, sizeof(keep) - 1, "%sold", dir);
+            keep[sizeof(keep) - 1] = 0;
+            CreateDirectory(keep, NULL);
+            _snprintf(keep, sizeof(keep) - 1, "%sold\\%.4s_%d.sav", dir, ds->cart.header.gameCode, kept + 1);
+            keep[sizeof(keep) - 1] = 0;
+            if (GetFileAttributesA(keep) != (DWORD)-1 || !write_file(keep, data, n, 0, 0)) break;
+            seen[kept++] = hash;
+        }
+        if (!DeleteFile(path)) break;
+        gone++;
+        left--;
+        if (GetTickCount() - shownAt >= 200)
+        {
+            // hundreds of files can take a minute on a slow drive
+            const float bx = 300.0f, bw = 680.0f;
+            float y;
+            shownAt = GetTickCount();
+            menu_begin();
+            y = UiDialog(760.0f, 200.0f, 0, TR("Preparing the game"), "");
+            UiRoundRect(bx, y + 50.0f, bw, 8, 4, D3DCOLOR_ARGB(30, 255, 255, 255), D3DCOLOR_ARGB(30, 255, 255, 255));
+            UiRoundRect(bx, y + 50.0f, bw * gone / (gone + left), 8, 4, UI_COL_ACCENT_HI, UI_COL_ACCENT);
+            menu_end();
+        }
+    }
+    if (!data || !n)
+    {
+        free(data);
+        return 0;
+    }
+    HDS_WARN("[save] taken from %s, left by 0.2.0: %u bytes (%d older ones deleted, %d different ones kept in old, %d left)",
+             path, n, gone, kept, left);
+    *size = n;
+    return data;
+}
+
+// Deletes what 0.2.0 left. Only called once the .sav itself is good.
+static void save_clean_old(const HdsDs *ds)
+{
+    char pat[40], path[MAX_PATH];
+    WIN32_FIND_DATA fd;
+    HANDLE h;
+    int files = 0, gone = 0, failed = 0;
+    DWORD t0 = GetTickCount();
+    strcpy(pat, "game:\\saves\\*");
+    h = FindFirstFile(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do
+    {
+        files++;
+        if (!save_old_name(ds, fd.cFileName)) continue;
+        _snprintf(path, sizeof(path) - 1, "game:\\saves\\%s", fd.cFileName);
+        path[sizeof(path) - 1] = 0;
+        if (DeleteFile(path)) gone++;
+        else failed++;
+    } while (failed < 16 && GetTickCount() - t0 < 5000 && FindNextFile(h, &fd));
+    FindClose(h);
+    if (gone || failed || files > 200)
+        HDS_WARN("[save] saves folder: %d files seen, %d left by 0.2.0 deleted, %d could not be, %u ms", files, gone, failed,
+                 (u32)(GetTickCount() - t0));
+}
+
+static int s_saveFailures;    // writes failed in a row
+static DWORD s_saveRetryAt;
+static int s_saveCleaned;     // save_clean_old done for the game running
+
+// A cut while the save was written: a complete journal is the newest save, a partial one was never needed. Its data, or NULL.
+static u8 *save_take_journal(const char *jnl, const char *sav, u32 *size)
+{
+    u32 n = 0;
+    u8 *data = load_file(jnl, &n);
+    if (!data) return 0;
+    n = hds_save_journal_check(data, n);
+    if (n && write_file(sav, data, n, 0, 0)) DeleteFile(jnl);
+    HDS_WARN("[save] %s: %s", jnl, n ? "complete, taken as the save" : "not complete, ignored");
+    if (!n)
+    {
+        free(data);
+        DeleteFile(jnl);
+        return 0;
+    }
+    *size = n;
+    return data;
+}
+
+static char s_gameDir[HDS_GAMEDIR_SIZE];   // the name of the running game's folder if it has none yet (play)
 
 // Before the reset: a profile, else an earlier detection, else savesize=, else the save file's own
 // size (a save copied from elsewhere, without a .chip), else auto (hds_save_choose).
 static void save_setup(HdsDs *ds)
 {
-    char sav[64], chip[64], alt[72], code[5];
-    int kind = 0, from, bad = 0, i;
+    char sav[XB_PATH], chip[XB_PATH], jnl[XB_PATH], code[5];
+    int kind = 0, from, bad = 0;
     u32 size = 0, n = 0;
     u8 *data;
     char *profiles, *detected;
     memcpy(code, ds->cart.header.gameCode, 4);
     code[4] = 0;
-    save_paths(ds, sav, chip, sizeof(sav));
-    data = load_file(sav, &n);
+    s_saveFailures = 0;
+    s_saveCleaned = 0;
+    // a journal at the old place belongs to the save beside it: before both move
+    _snprintf(sav, sizeof(sav) - 1, "game:\\saves\\%s.sav", code);
+    sav[sizeof(sav) - 1] = 0;
+    _snprintf(jnl, sizeof(jnl) - 1, "game:\\saves\\%s.jnl", code);
+    jnl[sizeof(jnl) - 1] = 0;
+    free(save_take_journal(jnl, sav, &n));
+    xb_files_game(code, s_gameDir);
+    save_paths(ds, 0, sav, chip, sizeof(sav));
+    save_journal_path(ds, 0, jnl, sizeof(jnl));
+    n = 0;
+    data = save_take_journal(jnl, sav, &n);
     if (!data)
     {
-        // a cut between the delete and the rename of save_flush: the complete new file is there
-        save_new_path(sav, alt, sizeof(alt));
-        if ((data = load_file(alt, &n)) != 0) HDS_WARN("[save] %s taken from %s", sav, alt);
-        else n = 0;
+        n = 0;
+        data = load_file(sav, &n);
+        if (data)
+        {
+            save_clean_old(ds);
+            s_saveCleaned = 1;
+        }
+    }
+    if (!data)
+    {
+        // 0.2.0 stopped between its delete and its rename, or could not rename. Made the .sav at once: the leftovers
+        // go only when it is written.
+        n = 0;
+        data = save_recover_old(ds, &n);
+        if (data) save_paths(ds, 1, sav, chip, sizeof(sav));
+        if (data && write_file(sav, data, n, 0, 0))
+        {
+            save_clean_old(ds);
+            s_saveCleaned = 1;
+        }
     }
     profiles = load_text("game:\\saves\\profiles.txt");
     detected = load_text(chip);
@@ -3869,70 +4223,103 @@ static void save_setup(HdsDs *ds)
     }
     else if (data)
     {
-        // not a save of a known size: the game starts without it, and it is kept aside before the first write
-        char bak[72];
-        _snprintf(bak, sizeof(bak) - 1, "%s.bak", sav);
-        bak[sizeof(bak) - 1] = 0;
-        for (i = 0; i < 2 && !MoveFile(sav, bak); i++) DeleteFile(bak);
-        HDS_WARN("[save] %s: %u bytes is no known save size: not used, renamed to %s", sav, n, bak);
+        // not a save of a known size: the game starts without it, and a copy is kept
+        char bak[XB_PATH];
+        save_file(ds, ".bak", 1, bak, sizeof(bak));
+        HDS_WARN("[save] %s: %u bytes is no known save size: not used, %s %s", sav, n,
+                 write_file(bak, data, n, 0, 0) ? "copied to" : "could not be copied to", bak);
     }
     free(profiles);
     free(detected);
     free(data);
 }
 
-// Writes the save when the chip was written since the last call.
-static void save_flush(HdsDs *ds)
+// Writes the save when the chip was written since the last call. After a failure the next tries come 2, 4, 8... seconds
+// later, unless `now` (the game is being left).
+static void save_flush(HdsDs *ds, int now)
 {
     HdsSaveInfo si;
-    char sav[64], chip[64], tmp[72];
+    char sav[XB_PATH], chip[XB_PATH], jnl[XB_PATH];
+    u8 tail[HDS_SAVE_JOURNAL_TAIL];
     FILE *f;
-    int ok;
-    static int failed;
+    int ok, kept;
     DWORD t0 = GetTickCount();
     hds_ds_get_save_chip(ds, &si);
     if (!si.dirty || !si.data || !si.size || si.state == HDS_SAVE_STATE_UNDETECTED) return;
-    save_paths(ds, sav, chip, sizeof(sav));
-    save_new_path(sav, tmp, sizeof(tmp));
-    CreateDirectory("game:\\saves", NULL);
+    if (!now && s_saveFailures && (LONG)(t0 - s_saveRetryAt) < 0) return;
+    save_paths(ds, 1, sav, chip, sizeof(sav));
+    save_journal_path(ds, 1, jnl, sizeof(jnl));
     // the kind first: the save file of a game whose chip is not known is of no use
     if (si.state == HDS_SAVE_STATE_DETECTED && (f = fopen(chip, "w")) != 0)
     {
         fprintf(f, "%.4s save=%s %u\n", ds->cart.header.gameCode, hds_save_kind_name(si.kind), si.size);
         fclose(f);
     }
-    f = fopen(tmp, "wb");
-    ok = f != 0;
-    if (f)
-    {
-        ok = fwrite(si.data, 1, si.size, f) == si.size;
-        if (fclose(f)) ok = 0;
-    }
-    if (ok)
-    {
-        DeleteFile(sav);
-        ok = MoveFile(tmp, sav) != 0;
-    }
+    // the journal, then the save file in place, then the journal goes: one of the two is complete at any time
+    hds_save_journal_tail(si.data, si.size, tail);
+    kept = write_file(jnl, si.data, si.size, tail, sizeof(tail));
+    SetLastError(0);
+    ok = write_file(sav, si.data, si.size, 0, 0);
     if (!ok)
     {
-        // still dirty: tried again two seconds later (said once)
-        if (!failed)
-        {
-            HDS_WARN("[save] cannot write %s (error %u)", sav, (u32)GetLastError());
-            toast(TR("Cannot write the save file"));
-        }
-        failed = 1;
+        // still dirty: tried again later (said once)
+        u32 err = (u32)GetLastError(), wait = hds_save_retry_delay(++s_saveFailures, 2000);
+        s_saveRetryAt = GetTickCount() + wait;
+        HDS_WARN("[save] cannot write %s (error %u, journal %s), failure %d, next try in %u s", sav, err, kept ? "written" : "not written",
+                 s_saveFailures, wait / 1000);
+        if (s_saveFailures == 1) toast(TR("Cannot write the save file"));
         return;
     }
-    failed = 0;
+    DeleteFile(jnl);
+    s_saveFailures = 0;
+    if (!s_saveCleaned)
+    {
+        save_clean_old(ds);
+        s_saveCleaned = 1;
+    }
     hds_ds_clear_save_dirty(ds);
     HDS_INFO("[save] %s written: %s %u bytes, %u ms", sav, hds_save_kind_name(si.kind), si.size, (u32)(GetTickCount() - t0));
+}
+
+static DWORD s_sortT0;
+
+static void sort_progress(int done, int total)
+{
+    static DWORD shownAt;
+    const float bx = 300.0f, bw = 680.0f;
+    float y;
+    if (GetTickCount() - s_sortT0 < 300 || GetTickCount() - shownAt < 100) return;   // usually done before anyone sees it
+    shownAt = GetTickCount();
+    s_menuSet = -1;
+    menu_begin();
+    y = UiDialog(760.0f, 200.0f, 0, TR("Sorting your files by game"), "");
+    UiRoundRect(bx, y + 50.0f, bw, 8, 4, D3DCOLOR_ARGB(30, 255, 255, 255), D3DCOLOR_ARGB(30, 255, 255, 255));
+    UiRoundRect(bx, y + 50.0f, bw * done / total, 8, 4, UI_COL_ACCENT_HI, UI_COL_ACCENT);
+    menu_end();
+}
+
+// The saves, states and screenshots that versions up to 0.2.0 wrote side by side, into the folders of the listed games.
+// Those of a game that is not in the list stay until it is.
+static void sort_files(void)
+{
+    static XbFilesGame g[MAX_GAMES];
+    int i, n = 0, moved;
+    for (i = 0; i < s_nGames; i++)
+    {
+        if (!s_games[i].code[0]) continue;
+        g[n].code = s_games[i].code;
+        g[n++].dirName = s_games[i].dir;
+    }
+    s_sortT0 = GetTickCount();
+    moved = xb_files_sort(g, n, sort_progress);
+    if (moved) HDS_INFO("[files] %d files sorted by game in %u ms", moved, (u32)(GetTickCount() - s_sortT0));
 }
 
 // Loads `path` into a fresh machine and runs it. Returns GAME_QUIT / GAME_BROWSER.
 // ---- Zipped ROMs over 128 MB: inflated once to game:\romcache\XXXXXXXX.nds (the entry's CRC-32:
 // FATX names are at most 42 characters; a new dump gets a new name) and streamed from there like a
-// big .nds. A .part file renamed at the end (the CRC is checked), so a cut is never taken as done.
+// big .nds. A .part file renamed at the end (the CRC is checked), so a cut is never taken as done; where
+// renaming does not work (seen on a user's console, issue #19) the .part file itself is played.
 struct ZipUnpack
 {
     FILE *out;
@@ -4016,7 +4403,12 @@ static int zip_unpack_big(const char *path, int rs, char *out, int outSize)
     fclose(f);
     UiInputInit(&s_input);
     DeleteFileA(out);
-    if (ok && !MoveFileA(part, out)) ok = 0;
+    if (ok && !MoveFileA(part, out))
+    {
+        HDS_WARN("[main] %s cannot be renamed (error %u): used as it is", part, (u32)GetLastError());
+        strncpy(out, part, outSize - 1);
+        out[outSize - 1] = 0;
+    }
     if (!ok)
     {
         DeleteFileA(part);
@@ -4127,6 +4519,14 @@ static int play(const char *path, const u8 *b9, const u8 *b7, const u8 *fw, u32 
         log_mem("code", (void *)&log_mem);
         free(probe);
     }
+    {
+        // the name of its folder, from the ROM's banner
+        u32 bs = 0;
+        u8 *b = load_rom_banner(path, &bs);
+        if (b && bs >= 0x200) hds_gamedir_name(b, bs, s_gameDir);
+        else _snprintf(s_gameDir, sizeof(s_gameDir) - 1, "(%.4s)", ds->cart.header.gameCode);
+        free(b);
+    }
     save_setup(ds);
     // gxthread=0|1: 3D rasterizer on its own hardware thread (gxcpu=, default 2); same results
     hds_ds_set_gx_thread(ds, ini_int("gxthread", 1));
@@ -4228,14 +4628,7 @@ static int play(const char *path, const u8 *b9, const u8 *b7, const u8 *fw, u32 
         hds_ds_set_gpu2d(ds, (s_gpu2dCheck || s_trace) ? HDS_G2D_GPU_SOFT : HDS_G2D_GPU, xb_gpu2d_sink, 0);
         HDS_INFO("[main] 2D engines on the GPU%s", (s_gpu2dCheck || s_trace) ? " (and in software: check / trace)" : "");
         // gpu3d=1: the 3D layer drawn by the GPU too (not bit-exact; emulation results unchanged)
-        if (s_gpu3d)
-        {
-            hds_ds_set_gpu3d(ds, xb_gpu3d_sink, ds);
-            hds_ds_set_gpu3d_join(ds, xb_gpu3d_join);
-            hds_ds_set_gpu3d_check(ds, s_gpu3dCheck);
-            // gpu3dpixels=1: captures and other pixel consumers read the exact mode's GPU picture (not the software render)
-            if (s_gpu3dPixels) hds_ds_set_gpu3d_pixels(ds, xb_gpu3d_pixels);
-        }
+        if (s_gpu3d) gpu3d_attach(ds, 1);
     }
     s_logDs = ds;
     s_shown[0] = s_shown[1] = 0;
@@ -4266,7 +4659,7 @@ static int play(const char *path, const u8 *b9, const u8 *b7, const u8 *fw, u32 
         XInputSetState(0, &vib);
         s_rumbleOn = 0;
     }
-    save_flush(ds);
+    save_flush(ds, 1);
     if (s_settingsOn && s_autoState && !s_script.count) save_state_slot(ds, 0, 1);   // offered at the next start
     hds_ds_destroy(ds);
     xb_mic_suspend();      // XHV2 holds voices of the engine re-created below
@@ -4295,9 +4688,11 @@ void __cdecl main()
     int s, k;
 
     s_bootT0 = GetTickCount();
-    xb_log_open("game:\\harissads.log", "cache:\\harissads.log");   // cache:\: read-only game:\ (Xenia)
+    xb_files_log(path, sizeof(path));   // game:\logs\harissads.log
+    xb_log_open(path, "cache:\\harissads.log");   // cache:\: read-only game:\ (Xenia)
     hds_log_set_sink(xb_log_line);
     HDS_INFO("HarissaDS %s (Xbox 360)", HDS_VERSION_STRING);
+    xb_files_tidy();   // what older versions left beside default.xex (before the settings are read)
     ini_load("game:\\harissads.ini");
 #ifdef HDS_TEST_BUILD
     if (ini_int("unittests", 0))   // off by default: the suite takes minutes on the console (black screen)
@@ -4336,7 +4731,7 @@ void __cdecl main()
     xb_mic_config_default(&s_micCfg);   // (source off; the settings file / ini below)
     if (ini_int("mictest", 0) > 0)
     {
-        // mictest=SECONDS: every microphone backend tried in turn ("[mictest]" lines, game:\mic_<backend>.wav)
+        // mictest=SECONDS: every microphone backend tried in turn ("[mictest]" lines, game:\logs\mic_<backend>.wav)
         XbMicConfig mc;
         xb_mic_config_default(&mc);
         mc.cpu = ini_int("miccpu", 5);
@@ -4408,6 +4803,7 @@ void __cdecl main()
     }
     s_rewindOn = ini_int("rewind", s_rewindOn) != 0;             // ini overrides the Settings choice
     s_wireless = ini_int("wireless", s_wireless) == 1;
+    s_rtcSync = ini_int("rtc", s_settingsOn ? s_rtcSync : 0) != 0;
     if (s_wireless) xb_lan_start();
     {
         // the microphone: ini mic=off|kinect|headset|usb|auto over the Settings choice; scripted runs (frames= / trace= /
@@ -4436,6 +4832,9 @@ void __cdecl main()
     }
     s_rewindEvery = ini_int("rewindframes", 6);
     if (s_rewindEvery < 1) s_rewindEvery = 1;
+    s_frameSkip = ini_int("frameskip", s_frameSkip);
+    if (s_frameSkip < 0 || s_frameSkip > HDS_FRAMESKIP_MAX) s_frameSkip = 0;
+    s_frameSkipTest = ini_int("frameskiptest", 0);
     s_audioInterp = ini_int("audiointerp", s_audioInterp);
     if (s_audioInterp < 0 || s_audioInterp > 2) s_audioInterp = 0;
     hds_spu_set_interp(s_audioInterp);
@@ -4516,30 +4915,33 @@ void __cdecl main()
     if (ini_int("gpu2d", 1) || s_gpu2dCheck)
     {
         // shader microcode cache next to the log (game:\ is read-only in Xenia: cache:\ then)
-        FILE *t = fopen("game:\\harissads_shaders.bin", "ab");
-        const char *cache = t ? "game:\\harissads_shaders.bin" : "cache:\\harissads_shaders.bin";
+        char sys[XB_PATH];
+        FILE *t;
+        const char *cache;
+        xb_files_system("harissads_shaders.bin", sys, sizeof(sys));
+        t = fopen(sys, "ab");
+        cache = t ? sys : "cache:\\harissads_shaders.bin";
         if (t) fclose(t);
         // 2x 3D (Settings "High-resolution 3D", ini gpu3dscale=1|2): the approximate GPU 3D mode at 512 x 384 and
         // engine A composited at that size; not with gpu3dcheck (it compares native pictures)
-        s_hires3dOn = ini_int("gpu3dscale", s_hires3d ? 2 : 1) == 2 && ini_int("gpu3d", 1);
-        xb_gpu2d_set_hires(s_hires3dOn ? 2 : 1);
+        s_hires3d = ini_int("gpu3dscale", s_hires3d ? 2 : 1) == 2;
+        s_hires3dTest = ini_int("gpu3dswitch", 0);
+        s_hires3dFail = ini_int("gpu3dswitchfail", 0);
         s_gpu2d = xb_gpu2d_init(s_dev, cache, s_gpu2dCheck) == 0;
         startup_mark("GPU 2D renderer");
         xb_gpu2d_set_full_upload(ini_int("gpu2dfullupload", 0));
-        xb_gpu2d_set_dump(ini_int("gpu2ddump", 0), t ? "game:\\" : "cache:\\");
+        xb_gpu2d_set_dump(ini_int("gpu2ddump", 0), t ? "game:\\logs\\" : "cache:\\");
         if (!s_gpu2d) HDS_WARN("[main] GPU 2D path unavailable: software 2D");
         // gpu3dcheck=1 (gpu3d with each frame compared with the software render: "[gpu3dcheck]" lines),
         // gpu3ddump=N (the first N frames differing by more than 1 % as PNG pairs)
         s_gpu3dCheck = ini_int("gpu3dcheck", 0) != 0;
-        xb_gpu3d_set_check(s_gpu3dCheck, ini_int("gpu3ddump", 0), t ? "game:\\" : "cache:\\");
+        xb_gpu3d_set_check(s_gpu3dCheck, ini_int("gpu3ddump", 0), t ? "game:\\logs\\" : "cache:\\");
         {
             char at[160];
             if (ini_str("gpu3ddumpat", at, sizeof(at))) xb_gpu3d_set_check_frames(at);   // frames to dump in any case
         }
-        // gpu3dexact=1 (default): the GPU 3D renderer's exact mode (span records, xb_gpu3d.h); 0: the faster
-        // approximate mode; gpu3dzenc=0|1: its depth encoding
-        xb_gpu3d_set_exact(ini_int("gpu3dexact", s_hires3dOn ? 0 : 1) != 0 && !s_hires3dOn, ini_int("gpu3dzenc", 0));
-        xb_gpu3d_set_hires(s_hires3dOn ? 2 : 1);
+        xb_gpu3d_set_equal(ini_int("gpu3deq", 1));
+        xb_gpu3d_set_shadow_run(ini_int("gpu3dshadowrun", 1));
         xb_gpu3d_set_exact_debug(ini_int("gpu3dexactdbg", 0));
         xb_gpu3d_set_exact_bands(ini_int("gpu3dexactbands", 1));
         xb_gpu3d_set_exact_band_pad(ini_int("gpu3dexactbandpad", 1));
@@ -4551,7 +4953,21 @@ void __cdecl main()
         xb_gpu3d_set_exact_his(ini_int("gpu3dexacthis", 1));
         s_gpu3dPixels = ini_int("gpu3dpixels", 0) != 0;
         xb_gpu3d_set_pixels(s_gpu3dPixels);
-        if (s_gpu2d && (ini_int("gpu3d", 1) || s_gpu3dCheck)) s_gpu3d = xb_gpu3d_init(s_dev) == 0;
+        // gpu3dexact=1 (default): the GPU 3D renderer's exact mode (span records, xb_gpu3d.h); 0: the faster
+        // approximate mode; gpu3dzenc=0|1: its depth encoding (gpu3d_start)
+        if (s_gpu2d && (ini_int("gpu3d", 1) || s_gpu3dCheck))
+        {
+            int hires = s_hires3d && ini_int("gpu3d", 1), r = gpu3d_start(hires);
+            if (hires && r)
+            {
+                HDS_WARN("[main] 2x 3D not possible (%d): native", r);
+                xb_gpu3d_shutdown();
+                hires = 0;
+                r = gpu3d_start(0);
+            }
+            s_gpu3d = r >= 0;
+            s_hires3dOn = s_gpu3d && hires;
+        }
         startup_mark("GPU 3D renderer");
         if (xb_screen_init(s_dev) != 0) HDS_WARN("[main] screen filters unavailable: plain drawing");
         startup_mark("screen filters");
@@ -4564,7 +4980,7 @@ void __cdecl main()
     }
     if (ini_int("trace", 0))
     {
-        s_trace = fopen("game:\\harissads_trace.txt", "w");
+        s_trace = fopen("game:\\logs\\harissads_trace.txt", "w");
         if (!s_trace) s_trace = fopen("cache:\\harissads_trace.txt", "w");
     }
     {
@@ -4577,6 +4993,15 @@ void __cdecl main()
     b7 = load_file("game:\\bios\\bios7.bin", &n7);
     fw = load_file("game:\\bios\\firmware.bin", &nf);
     startup_mark("BIOS files");
+    if (ini_int("hlebios", 0))
+    {
+        // as without dumps (a state made without them needs this)
+        free(b9);
+        free(b7);
+        free(fw);
+        b9 = b7 = fw = 0;
+        n9 = n7 = nf = 0;
+    }
     if (!b9 || !b7 || n9 != HDS_BIOS9_SIZE || n7 != HDS_BIOS7_SIZE)
     {
         // no (valid) dumps: the built-in BIOS, direct boot only
@@ -4618,6 +5043,7 @@ void __cdecl main()
         HDS_INFO("[settings] interface language %s (chosen at the first start)", xb_lang_code(s_uiLang));
     }
     scan_games();
+    sort_files();
     UiInputInit(&s_input);
     startup_mark("games list scanned");
     for (;;)

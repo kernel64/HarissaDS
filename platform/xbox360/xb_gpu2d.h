@@ -43,6 +43,11 @@ int xb_gpu2d_surfaces(IDirect3DSurface9 **rt, IDirect3DSurface9 **depth);
 // is then a 512 x 384 texture; BG0's 3D pixels sampled from the 2x layer, the rest of the 2D doubled).
 void xb_gpu2d_set_hires(int scale);
 int xb_gpu2d_hires(void);   // the scale in use (1 when the 2x resources could not be made)
+// The scale changed after xb_gpu2d_init, between two frames, xb_gpu3d shut down: 0, or -1 (2x not possible: native).
+// The pictures xb_gpu2d_draw gave stay valid (the menus go on showing the last one).
+int xb_gpu2d_change_hires(int scale);
+// A plain texture on every unit the GPU paths use (before their textures are released).
+void xb_gpu2d_unbind(void);
 // The 512 x 384 colour and depth / stencil surfaces (2x only); 0 when ready.
 int xb_gpu2d_surfaces_hi(IDirect3DSurface9 **rt, IDirect3DSurface9 **depth);
 // The first EDRAM tile after those surfaces (xb_gpu3d puts its own 256 x 256 targets there).

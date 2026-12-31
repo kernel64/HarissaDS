@@ -19,7 +19,7 @@
 
 static const char s_magic[8] = { 'H', 'D', 'S', 'S', 'H', 'C', '0', '1' };
 static char s_path[128];
-static u8 *s_data;        // the file's records (after the magic), read once
+static u8 *s_data;        // the file's records (after the magic), read once, then those compiled in this run
 static u32 s_size;
 static int s_loaded;
 static int s_restart;     // the next append starts a new file
@@ -92,7 +92,11 @@ static u8 *find(u64 key, u32 *size)
         memcpy(&k, s_data + at, 8);
         memcpy(&n, s_data + at + 8, 4);
         at += 12;
-        if (n == 0 || n > s_size - at) break;
+        if (n == 0 || n > s_size - at)
+        {
+            s_size = at - 12;   // a damaged end: left out (remember adds after the good records)
+            break;
+        }
         if (k == key)
         {
             u8 *code = (u8 *)malloc(n);
@@ -131,6 +135,18 @@ static void append(u64 key, const void *code, u32 n)
     fwrite(&n, 4, 1, f);
     fwrite(code, 1, n, f);
     fclose(f);
+}
+
+// A shader compiled in this run: found again when a renderer starts another time (the 3D resolution changed)
+static void remember(u64 key, const void *code, u32 n)
+{
+    u8 *d = (u8 *)realloc(s_data, s_size + 12 + n);
+    if (!d) return;   // (compiled again then)
+    memcpy(d + s_size, &key, 8);
+    memcpy(d + s_size + 8, &n, 4);
+    memcpy(d + s_size + 12, code, n);
+    s_data = d;
+    s_size += 12 + n;
 }
 
 u8 *xb_shcache_get(const char *src, const char *entry, const char *profile, u32 *size, const char *tag)
@@ -176,6 +192,7 @@ u8 *xb_shcache_get(const char *src, const char *entry, const char *profile, u32 
     {
         memcpy(code, buf->GetBufferPointer(), *size);
         append(key, code, *size);
+        remember(key, code, *size);
     }
     buf->Release();
     return code;

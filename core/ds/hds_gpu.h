@@ -96,6 +96,7 @@ void hds_gpu3d_fifo_burst(HdsDs *ds, const u8 *p, u32 n);
 void hds_gpu3d_vblank(HdsDs *ds);
 // DISPCAPCNT enable set: the frame's render may start early (hds_ds_set_gx_spec)
 void hds_gpu3d_capture_set(HdsDs *ds);
+void hds_gpu3d_skip(HdsDs *ds);   // line 0 of a frame that is not drawn (hds_ds_set_skip_draw)
 // Scheduler event HDS_EV_GX (geometry command execution timing).
 void hds_gpu3d_event(HdsDs *ds);
 // 1 when the geometry FIFO is less than half full (DMA start mode 7 condition).

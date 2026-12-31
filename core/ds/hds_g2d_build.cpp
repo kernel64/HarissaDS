@@ -354,6 +354,7 @@ struct ObjSeg
 {
     u32 dispcnt;        // DISPCNT bits OBJs use
     int palSlot;        // their palette (HdsG2dLine.objPalSlot)
+    int oamSlot;        // their attributes (.oamSlot)
     int mosaicOn;       // OBJ mosaic: horizontal size > 1, or the vertical counter not 0
 };
 
@@ -363,6 +364,7 @@ static void obj_seg(const HdsG2dEngine *ge, int line, ObjSeg *s)
     u32 mos = lr16(r, 0x4C);
     s->dispcnt = r->regs[0] & 0x80701070u;
     s->palSlot = r->objPalSlot;
+    s->oamSlot = r->oamSlot;
     s->mosaicOn = ((mos >> 8) & 15) != 0 || (line ? r->objMosPost : 0) != 0;
 }
 
@@ -427,6 +429,7 @@ static u32 *emit_quad(u32 *o, const u32 *attr, int x0, int x1, int y0, int y1, i
 static int seg_quads(const HdsG2dEngine *ge, int eng, const ObjSeg *s, int l0, int l1, int window, u32 *out, int n, int max)
 {
     int i;
+    const u8 *oam = s->oamSlot ? ge->oamSnap + (u32)(s->oamSlot - 1) * 0x400u : ge->oam;
     u32 objT = eng ? HDS_G2D_T_OBJ_B : HDS_G2D_T_OBJ_A, viewSize = (u32)ge->nobj * 0x4000u;
     // the shader reads OBJ colours at +200h: a snapshot holds that half only
     u32 palT = s->palSlot ? HDS_G2D_T_OBJPALSNAP + (u32)eng * (HDS_G2D_OBJPAL_SNAPS * 128u) + (u32)(s->palSlot - 1) * 128u - 128u
@@ -434,7 +437,7 @@ static int seg_quads(const HdsG2dEngine *ge, int eng, const ObjSeg *s, int l0, i
     if (!(s->dispcnt & 0x1000)) return n;   // OBJ layer off: nothing rendered
     for (i = 0; i < 128; i++)
     {
-        const u8 *a = ge->oam + i * 8;
+        const u8 *a = oam + i * 8;
         u32 a0 = hds_load_le16(a), a1 = hds_load_le16(a + 2), a2 = hds_load_le16(a + 4), base, stride, vmask, vmod;
         int affine = (a0 & 0x100) != 0, shape = (int)(a0 >> 14), w, h, bw, bh, mode, c256, prio, pal, ox, oy, xs, xe, k;
         u32 attr[24];
@@ -475,7 +478,7 @@ static int seg_quads(const HdsG2dEngine *ge, int eng, const ObjSeg *s, int l0, i
             {
                 int flags = (affine ? 1 : 0) | ((!affine && (a1 & 0x1000)) ? 2 : 0) | ((!affine && (a1 & 0x2000)) ? 4 : 0) |
                             (c256 ? 8 : 0) | ((s->dispcnt & 0x80000000u) ? 16 : 0) | (ge->objExt ? 32 : 0);
-                const u8 *p = ge->oam + ((a1 >> 9) & 31) * 32;
+                const u8 *p = oam + ((a1 >> 9) & 31) * 32;
                 s32 pa = affine ? (s16)hds_load_le16(p + 6) : 0, pb = affine ? (s16)hds_load_le16(p + 14) : 0;
                 s32 pc = affine ? (s16)hds_load_le16(p + 22) : 0, pd = affine ? (s16)hds_load_le16(p + 30) : 0;
                 put4(attr, ox, oy, w, h);
@@ -510,7 +513,7 @@ int hds_g2d_build_objs(const HdsG2dFrame *f, int eng, u32 *out, int maxQuads, in
             while (l1 < 192)
             {
                 obj_seg(ge, l1, &t);
-                if (t.dispcnt != s.dispcnt || t.palSlot != s.palSlot || t.mosaicOn != s.mosaicOn) break;
+                if (t.dispcnt != s.dispcnt || t.palSlot != s.palSlot || t.oamSlot != s.oamSlot || t.mosaicOn != s.mosaicOn) break;
                 l1++;
             }
             n = seg_quads(ge, eng, &s, l0, l1, pass, out, n, maxQuads);

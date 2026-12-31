@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.3.0 (2026-12-31)
+
+- Saves (issues #19 and #20): on USB drives formatted as FAT32, 0.2.0 could not put the new save file in the place of the
+  old one. The game's own save was lost and one more file was left in `saves` every two seconds, until the folder
+  slowed every game down (also reported in #15 and #16). The save file is now written in place, with a second copy kept
+  until it is complete. Saves left by 0.2.0 under another name (`AYGP.new` for example) are found and used again when
+  their game starts; if several different ones exist, the others are kept in the `old` folder of that game. Thanks to elliottjonestw, who found the cause.
+- One folder per game (issue #13): `saves`, `states` and `screenshots` now hold a folder for each game, for example
+  `states\Mario Kart DS (AMCP)\AMCP_1.hds`. The files of older versions are moved there by themselves at the first start; those of a
+  game that is not in the games list stay where they are and still work when it comes back. Nothing is overwritten: when both places have a file, the one
+  used by the older version is taken and the other is kept in the game's `old` folder. After going back to 0.2.0, copy the files
+  you need out of their folders, since 0.2.0 does not look there.
+- The files HarissaDS makes for itself are no longer beside `default.xex`: settings, controls, shader cache, microphone module and
+  the previous version (`default_previous.xex`) are in `system`, and the log is `logs\harissads.log`. `harissads.ini`, which is yours, does not move.
+- The DS clock follows the console's date and time (issue #21). **Settings > DS console > Date and time** can put it back to
+  2000-01-01 as before. Thanks to CAscalhowhyn for the proposal.
+- New Super Mario Bros.: the route and the panel of the world map were missing on the bottom screen (issue #15). Small
+  video memory banks now also appear at their mirror addresses, as on the DS; other games can profit from it. A save state
+  made on the map before this version shows damaged tiles until the map is loaded again.
+- Cheats (issues #8 and #12): RetroArch's `.cht` files and melonDS's `.mch` files are read, besides the simple text files and
+  DeSmuME's `.dct`. Several codes on one line are all read (only the first was), and so are text files saved as "Unicode" by Notepad.
+  Lists of thousands of cheats fit. RetroArch's lists come with every cheat off: turn on the ones you want in **BACK > Cheats**.
+- Shadows cut into strips on the ground in The Legend of Zelda: Spirit Tracks and Phantom Hourglass (issue #17), with the normal and with
+  the 2x 3D resolution. The 3D depth test "equal" now has the DS's margin; other games that lay shadows or marks on the ground can profit from it.
+  The speed of these two games beside the water has not changed.
+- Castlevania: Portrait of Ruin and Order of Ecclesia (issues #9 and #14): 2 to 7 FPS more in the slow scenes sent
+  by a player (three of the four in Portrait of Ruin now run at 60). The busiest rooms of Order of Ecclesia's water map are still below full speed.
+  Sprites that change in the middle of the picture no longer send the whole picture to the slow software renderer,
+  and textures are no longer checked again at every picture when only their neighbours in video memory changed.
+- **Settings > Picture > High-resolution 3D** applies when the menu closes, also in the middle of a game: no restart any more. The first change can
+  take about 5 seconds, the next ones are immediate.
+- Frame skip (issue #10): **Settings > Emulation > Frame skip**, off by default. With "1 at most" or "2 at most", pictures are left out only
+  while a game runs late; the game itself and its sound stay complete. It suits scenes a little below full speed (Spirit Tracks beside the water:
+  full speed with 4 to 9 pictures in 60 left out). Scenes where the console needs most of its time for the game's own code gain little, and scenes that
+  use the DS's screen capture (3D on both screens) are never skipped. The statistics now show the pictures drawn (FPS) apart from the speed.
+
 ## 0.2.0 (2026-12-20)
 
 - Wireless multiplayer over the local network: **Settings > DS console > Wireless**. Two copies of

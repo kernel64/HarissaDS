@@ -27,19 +27,29 @@ int hds_ards_parse(HdsArdsList *list, const char *text)
     int added = 0;
     while (*p)
     {
-        // one line: collect hex digits until 16 are read or the line ends
+        // one line: every 16 hex digits are a code, taken back when the line turns out to be text
         u32 w[2] = { 0, 0 };
-        int digits = 0, comment = 0, other = 0;
+        int digits = 0, comment = 0, other = 0, before = list->count;
         while (*p && *p != '\n')
         {
             int h = hexval(*p);
             if (*p == '#' || *p == ';') comment = 1;
             if (!comment)
             {
-                if (h >= 0 && digits < 16)
+                if (h >= 0)
                 {
                     w[digits / 8] = (w[digits / 8] << 4) | (u32)h;
-                    digits++;
+                    if (++digits == 16)
+                    {
+                        if (list->count < HDS_ARDS_MAX_CODES)
+                        {
+                            list->code[list->count][0] = w[0];
+                            list->code[list->count][1] = w[1];
+                            list->count++;
+                        }
+                        w[0] = w[1] = 0;
+                        digits = 0;
+                    }
                 }
                 else if (h < 0 && *p != ' ' && *p != '\t' && *p != '\r' && *p != '-' && *p != ':')
                     other = 1;   // a name line, a game ID line with letters...
@@ -47,13 +57,8 @@ int hds_ards_parse(HdsArdsList *list, const char *text)
             p++;
         }
         if (*p == '\n') p++;
-        if (digits == 16 && !other && list->count < HDS_ARDS_MAX_CODES)
-        {
-            list->code[list->count][0] = w[0];
-            list->code[list->count][1] = w[1];
-            list->count++;
-            added++;
-        }
+        if (other) list->count = before;
+        added += list->count - before;
     }
     return added;
 }

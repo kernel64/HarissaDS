@@ -12,7 +12,7 @@
 
 struct HdsDs;
 
-#define HDS_ARDS_MAX_CODES 2048   // code lines (two 32-bit words each)
+#define HDS_ARDS_MAX_CODES 32768   // code lines (two 32-bit words each)
 
 struct HdsArdsList
 {
@@ -22,7 +22,7 @@ struct HdsArdsList
     u32 counter;                  // C5 code counter
 };
 
-// Parses lines of "XXXXXXXX YYYYYYYY" (hex, separators ignored, '#'/';' comments,
+// Parses lines of "XXXXXXXX YYYYYYYY", one or more codes a line (hex, separators ignored, '#'/';' comments,
 // other lines skipped) and appends them. Returns the number of code lines added.
 int hds_ards_parse(HdsArdsList *list, const char *text);
 

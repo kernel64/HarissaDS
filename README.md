@@ -69,7 +69,7 @@ art (from [GameTDB](https://www.gametdb.com)) when the console has a network con
 | BACK + RT | Swap the screens |
 | BACK + LT | Next screen layout |
 | BACK + X (held) | Rewind (turn it on in the settings) |
-| BACK + Y | Screenshot (`HarissaDS\screenshots\`) |
+| BACK + Y | Screenshot (`HarissaDS\screenshots\<Game Name> (<GAME CODE>)\`) |
 | BACK + A / BACK + B | Pause / one frame |
 | BACK + D-pad up | Close / open the lid |
 | Left stick click | Fast forward |
@@ -82,8 +82,11 @@ art (from [GameTDB](https://www.gametdb.com)) when the console has a network con
   effect, DS colours, LCD ghosting for the games that flicker on purpose, optional
   high-resolution 3D (2x).
 - Save states with previews, an automatic state when leaving a game, rewind.
-- Saves detected per game (EEPROM, FLASH, FRAM), in `HarissaDS\saves\<GAME CODE>.sav`. A raw
-  `.sav` from another emulator or a flash cartridge can be copied there under that name.
+- Optional frame skip for the scenes that run below full speed (**Settings > Emulation**, off by default).
+- Saves detected per game (EEPROM, FLASH, FRAM), in `HarissaDS\saves\<Game Name> (<GAME CODE>)\<GAME CODE>.sav`. A raw
+  `.sav` from another emulator or a flash cartridge can be copied to `HarissaDS\saves` as `<GAME CODE>.sav`: it goes to its
+  game's folder by itself, and the save that was there is kept in `old`. Save states and screenshots have one folder per game too.
+  A folder may be renamed as long as the code in brackets stays at its end.
 - Cheats: Action Replay codes (`XXXXXXXX YYYYYYYY` lines, a name above each group) in
   `HarissaDS\cheats\<GAME CODE>.txt` or in a text file named like the ROM
   (`My Game (USA).nds` -> `My Game (USA).txt`). The game list shows each game's code. A message at

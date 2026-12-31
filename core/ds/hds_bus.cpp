@@ -90,9 +90,10 @@ static HDS_INLINE int in_dtcm(const HdsArm *c, u32 addr)
 
 static const u32 s_bankSize[9] = { 0x20000, 0x20000, 0x20000, 0x20000, 0x10000, 0x4000, 0x4000, 0x8000, 0x4000 };
 
-// start page of each bank inside the region it is mapped to (set by hds_vram_remap)
-static int s_dummy;
-
+// The small banks appear several times in a region (melonDS's GPU::MapVRAM_FG / _H / _I): F and G again 32 KB
+// further, H again 64 KB further, I again 64 KB further as BG and all over engine B's OBJ memory. Games use the
+// copies: New Super Mario Bros.' world map has bank H's tiles read at 06210000h (issue #15).
+// Every bank starts at a multiple of its size, so the page inside the bank is the region's page modulo its pages.
 void hds_vram_remap(HdsDs *ds)
 {
     int b;
@@ -118,7 +119,7 @@ void hds_vram_remap(HdsDs *ds)
         u8 c = ds->vramcnt[b];
         u32 mst = c & 7, ofs = (c >> 3) & 3, pages = s_bankSize[b] >> 14, p;
         u16 *table = 0;
-        u32 start = 0, tsize = 0;
+        u32 start = 0, tsize = 0, step = 0, copies = 1, k;
         static const u32 lcdcStart[9] = { 0, 8, 16, 24, 32, 36, 37, 38, 40 };
         if (!(c & 0x80)) continue;
         if (b < 2 || b > 6) mst &= 3;   // A, B, H, I: MST bit 2 unused
@@ -142,31 +143,35 @@ void hds_vram_remap(HdsDs *ds)
             break;
         case 5: case 6:   // F, G
             if (mst == 0) { table = ds->vramLcdc; start = lcdcStart[b]; tsize = 64; }
-            else if (mst == 1) { table = ds->vramBgA; start = (ofs & 1) + (ofs >> 1) * 4; tsize = 32; }
-            else if (mst == 2) { table = ds->vramObjA; start = (ofs & 1) + (ofs >> 1) * 4; tsize = 16; }
+            else if (mst == 1) { table = ds->vramBgA; start = (ofs & 1) + (ofs >> 1) * 4; tsize = 32; step = 2; copies = 2; }
+            else if (mst == 2) { table = ds->vramObjA; start = (ofs & 1) + (ofs >> 1) * 4; tsize = 16; step = 2; copies = 2; }
             break;
         case 7:           // H
             if (mst == 0) { table = ds->vramLcdc; start = lcdcStart[b]; tsize = 64; }
-            else if (mst == 1) { table = ds->vramBgB; start = 0; tsize = 8; }
+            else if (mst == 1) { table = ds->vramBgB; start = 0; tsize = 8; step = 4; copies = 2; }
             break;
         case 8:           // I
             if (mst == 0) { table = ds->vramLcdc; start = lcdcStart[b]; tsize = 64; }
-            else if (mst == 1) { table = ds->vramBgB; start = 2; tsize = 8; }
-            else if (mst == 2) { table = ds->vramObjB; start = 0; tsize = 8; }
+            else if (mst == 1) { table = ds->vramBgB; start = 2; tsize = 8; step = 1; copies = 2; }
+            else if (mst == 2) { table = ds->vramObjB; start = 0; tsize = 8; step = 1; copies = 8; }
             break;
         }
         if (!table) continue;
-        for (p = 0; p < pages && start + p < tsize; p++)
-            table[start + p] |= (u16)(1u << b);
+        for (k = 0; k < copies; k++)
+            for (p = 0; p < pages && start + k * step + p < tsize; p++)
+                table[start + k * step + p] |= (u16)(1u << b);
+        if (b == 8 && mst == 1)   // pages 2-3 and 6-7
+        {
+            table[6] |= 1u << 8;
+            table[7] |= 1u << 8;
+        }
     }
     // the ARM7's recompiler holds code and fast pages from its VRAM (only the ARM7 writes a bank while it has it)
     if (ds->jitDomain && memcmp(was7, ds->vramArm7, sizeof(was7))) hds_jit_remap(&ds->arm7);
-    (void)s_dummy;
 }
 
 // Finds the 16 KB page table entry and the in-bank page for an address.
-// Returns the bank mask; *tableStart receives the region table so the
-// in-bank offset can be computed from each bank's first page.
+// (vram_ptr: where a bank mapped there has it).
 static u16 *vram_page9(HdsDs *ds, u32 addr, int *page)
 {
     switch ((addr >> 21) & 7)
@@ -179,26 +184,9 @@ static u16 *vram_page9(HdsDs *ds, u32 addr, int *page)
     }
 }
 
-// The first page of bank b in `table` (the lowest page carrying its bit).
-static int bank_first_page(const u16 *table, int size, int b, int page)
+static HDS_INLINE u8 *vram_ptr(HdsDs *ds, int page, int b, u32 addr)
 {
-    while (page > 0 && (table[page - 1] & (1u << b))) page--;
-    (void)size;
-    return page;
-}
-
-static int table_size(const HdsDs *ds, const u16 *t)
-{
-    if (t == ds->vramBgA) return 32;
-    if (t == ds->vramObjA || t == ds->vramArm7) return 16;
-    if (t == ds->vramLcdc) return 64;
-    return 8;
-}
-
-static u8 *vram_ptr(HdsDs *ds, u16 *table, int page, int b, u32 addr)
-{
-    int first = bank_first_page(table, table_size(ds, table), b, page);
-    return ds->vram + ds->vramBankOffset[b] + (u32)(page - first) * 0x4000u + (addr & 0x3FFF);
+    return ds->vram + ds->vramBankOffset[b] + (((u32)page << 14) & (s_bankSize[b] - 1)) + (addr & 0x3FFF);
 }
 
 static u32 vram_read(HdsDs *ds, u16 *table, int page, u32 addr, int size)
@@ -209,7 +197,7 @@ static u32 vram_read(HdsDs *ds, u16 *table, int page, u32 addr, int size)
     for (b = 0; mask; b++, mask >>= 1)
         if (mask & 1)
         {
-            const u8 *p = vram_ptr(ds, table, page, b, addr);
+            const u8 *p = vram_ptr(ds, page, b, addr);
             v |= size == 4 ? hds_load_le32(p) : size == 2 ? hds_load_le16(p) : p[0];
         }
     return v;
@@ -222,8 +210,12 @@ static void vram_write(HdsDs *ds, u16 *table, int page, u32 addr, u32 v, int siz
     for (b = 0; mask; b++, mask >>= 1)
         if (mask & 1)
         {
-            u8 *p = vram_ptr(ds, table, page, b, addr);
+            u8 *p = vram_ptr(ds, page, b, addr);
+            // the value it already holds (Castlevania OoE rewrites ~35 textures a frame, 33 with the same bytes, issue
+            // #9): the page has not changed, so the GPU texture caches need not hash it again
+            if (size == 4 ? hds_load_le32(p) == v : size == 2 ? hds_load_le16(p) == (u16)v : p[0] == (u8)v) continue;
             ds->vramPageGen[(u32)(p - ds->vram) >> 14]++;   // GPU upload caches (hds_g2d.h)
+            ds->vramSubGen[(u32)(p - ds->vram) >> 10]++;
             if (size == 4) hds_store_le32(p, v);
             else if (size == 2) hds_store_le16(p, (u16)v);
             else p[0] = (u8)v;
@@ -238,7 +230,7 @@ static u8 *vram7_ptr(HdsDs *ds, u32 addr)
     u16 mask = ds->vramArm7[page];
     if (!mask || (mask & (mask - 1))) return 0;
     for (b = 0; !(mask & 1); b++) mask >>= 1;
-    return vram_ptr(ds, ds->vramArm7, page, b, addr);
+    return vram_ptr(ds, page, b, addr);
 }
 
 // Reads VRAM as the 2D/3D engines see it (used by the renderers too).
@@ -375,7 +367,7 @@ static HDS_INLINE void write9_bus(HdsDs *ds, u32 addr, u32 v, int size)
                     int b = 0;
                     const u8 *q;
                     while (!(m & 1)) { m >>= 1; b++; }
-                    q = vram_ptr(ds, t, page, b, addr);
+                    q = vram_ptr(ds, page, b, addr);
                     if (size == 4 ? hds_load_le32(q) == v : hds_load_le16(q) == (u16)v) return;
                 }
             }

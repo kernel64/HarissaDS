@@ -340,6 +340,8 @@ struct HdsDs
     // cycles (128: the reference's); with a longer one, an IRQ the running ARM9 raises on the ARM7
     // ends the ARM9's slice there.
     int gxInstant;
+    int skipDraw;              // hds_ds_set_skip_draw: the next frames are not drawn
+    int drawSkipped;           // the last frame started was not drawn (hds_ds_draw_skipped)
     int gxWordFast;            // instant mode: CPU words to GXFIFO / ports through hds_gpu3d_fifo_word_instant (same results)
     s64 sliceCap;
     int spiInstant;            // fast timing: SPI bytes transfer at once (hds_ds_set_spi_instant)
@@ -400,6 +402,7 @@ struct HdsDs
     // KEY1 table taken from a bios7.bin while the built-in BIOS runs (hds_ds_set_key1_source). Not machine state.
     int key1Ext;
     u8 key1Table[0x1048];
+    u32 vramSubGen[HDS_VRAM_SIZE >> 10];   // the same per KB (3D textures: small ones share their 16 KB page)
 };
 
 // ---- API ----
@@ -578,6 +581,11 @@ void hds_ds_set_gx_instant(HdsDs *ds, int on);
 // Instant mode: the CPU's 32-bit writes to GXFIFO / the command ports take a short path for their common case
 // (hds_gpu3d_fifo_word_instant; same results; off by default here, on in the player).
 void hds_ds_set_gx_word_fast(HdsDs *ds, int on);
+// Frame skip: the frames started while it is on are emulated in full (CPUs, sound, DMA, 3D geometry, timing: the
+// machine's state is the same) but not drawn; ds->screen and the GPU's pictures stay the last drawn frame's. A frame with
+// a display capture is drawn anyway: it writes to VRAM. hds_ds_draw_skipped: 1 when the last frame run was not drawn.
+void hds_ds_set_skip_draw(HdsDs *ds, int on);
+int hds_ds_draw_skipped(const HdsDs *ds);
 // Diagnostics (log lines "[video] ..."): the 2D engines' registers and OBJs, the last 3D render job
 void hds_gpu2d_debug_dump(HdsDs *ds);
 // diagnostic (hdstest --mic-dump): called at every microphone conversion with the ARM7 bus time and the 12-bit value
@@ -742,6 +750,12 @@ void hds_spi_write_cnt(HdsDs *ds, u16 value);
 void hds_spi_write_data(HdsDs *ds, u8 value);
 void hds_spi_event(HdsDs *ds);
 void hds_rtc_reset(HdsDs *ds);
+// The clock's date and time now (y m d h min s).
+void hds_rtc_now(HdsDs *ds, u32 *ymdhms);
+// Moves the power-on date so that the clock shows ymdhms now, when it is off by more than a second (called every
+// frame by a player that follows the host's clock; within a second the two just tick at another moment, and the
+// game's clock must not step back). aheadOk: a clock that is ahead (fast forward) is left alone. Returns 1 when moved.
+int hds_rtc_sync(HdsDs *ds, const u32 *ymdhms, int aheadOk);
 void hds_rtc_write(HdsDs *ds, u8 value);
 u8 hds_rtc_read(HdsDs *ds);
 void hds_firmware_default(u8 *fw);
